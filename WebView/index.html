@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CrownChess — Free 3D Chess, 3000 Elo Bot, AI Coach & Infinite Puzzles</title>
+  <link rel="icon" type="image/png" href="./assets/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800;900&family=JetBrains+Mono:wght@600;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <canvas id="bg-particles" aria-hidden="true"></canvas>
+
+  <!-- Floating Glass Navbar -->
+  <header class="navbar">
+    <a href="#top" class="brand">
+      <img src="./assets/logo.png" alt="CrownChess Logo" class="brand-logo" />
+      <span>Crown<strong>Chess</strong></span>
+    </a>
+    <nav class="nav-links">
+      <a href="#features">Features</a>
+      <a href="#studio">3D Studio</a>
+      <a href="#brilliant">Brilliant Moves</a>
+      <a href="#download" class="nav-cta">Download APK</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <!-- Hero Section -->
+    <section class="hero container">
+      <div class="hero-copy reveal">
+        <div class="pill-badge">
+          <span class="pulse-dot"></span>
+          <span>100% Free Forever • Android & iOS Ready</span>
+        </div>
+        <h1>
+          Play Like a <span class="gold-grad">Grandmaster</span>.<br />
+          Zero Paywalls. Pure Chess.
+        </h1>
+        <p class="hero-sub">
+          Meet the ultimate Chess.com alternative—featuring a single adaptive <strong>200–3000 Elo Bot</strong>,
+          <strong>Stockfish 16 + Ollama Hinglish AI Coach</strong>, <strong>100% Offline Infinite Puzzles</strong>,
+          real-time <strong>Voice Chat</strong>, and luxury <strong>3D Wooden & Crystal Glass</strong> sets.
+        </p>
+
+        <div class="hero-actions">
+          <button type="button" id="hero-download-btn" class="btn-primary magnetic">
+            <span class="btn-shine"></span>
+            <span>Download Android APK</span>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/>
+            </svg>
+          </button>
+          <a href="#studio" class="btn-glass">
+            Try 3D Board Preview
+          </a>
+        </div>
+
+        <div class="hero-metrics">
+          <div class="metric">
+            <strong>200–3000</strong>
+            <span>Adaptive Bot Elo</span>
+          </div>
+          <div class="metric">
+            <strong>#1 → ∞</strong>
+            <span>Offline Puzzles</span>
+          </div>
+          <div class="metric">
+            <strong>Free</strong>
+            <span>All Pro Analysis</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Animated 3D Interactive Showcase Board -->
+      <div class="hero-stage reveal">
+        <div class="stage-glow"></div>
+        <div class="board-shell is-3d" id="hero-board-shell">
+          <div class="board-header-bar">
+            <span class="live-tag">● LIVE DEMO: MORPHY OPERA SACRIFICE</span>
+            <span class="eval-pill" id="hero-eval">!! +M2</span>
+          </div>
+          <div class="chess-grid" id="hero-chess-grid"></div>
+          <div class="board-slab"></div>
+        </div>
+        <div class="floating-coach-toast" id="hero-toast">
+          <span class="badge-bril">!!</span>
+          <div>
+            <strong>16. Qb8+!! Brilliant Chaal</strong>
+            <p>Queen sacrifice se Knight deflect hua — agle move pe Rd8# Checkmate!</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Feature Bento Grid -->
+    <section id="features" class="section container">
+      <div class="section-head reveal">
+        <span class="eyebrow">BUILT FOR CHESS OBSESSIVES</span>
+        <h2>Every Premium Feature. <span class="emerald-grad">Zero Subscription.</span></h2>
+        <p>Crafted to beat paid chess platforms in analysis depth, aesthetics, and fun.</p>
+      </div>
+
+      <div class="bento-grid">
+        <article class="bento-card tilt-card reveal">
+          <div class="card-icon cyan">🧠</div>
+          <h3>Stockfish 16 + Ollama AI Coach</h3>
+          <p>Har move ke peeche ka real plan, opponent ki agle chaal ki dhamki, aur best-move green arrows—Hinglish me explain hota hai.</p>
+          <span class="card-tag">Deep Post-Mortem</span>
+        </article>
+
+        <article class="bento-card tilt-card reveal">
+          <div class="card-icon gold">🤖</div>
+          <h3>Single Bot: 200 to 3000 Elo</h3>
+          <p>No confusing playbot clutter. Slide smoothly from Beginner 200 to Grandmaster 3000 with realistic human-like scaling.</p>
+          <span class="card-tag">Stockfish NNUE</span>
+        </article>
+
+        <article class="bento-card tilt-card reveal">
+          <div class="card-icon amber">🧩</div>
+          <h3>Infinite Offline Puzzles (#1 → ∞)</h3>
+          <p>Zero internet? No problem. Classic curated mates plus an endless verified tactical generator starting from Puzzle #1.</p>
+          <span class="card-tag">100% Offline</span>
+        </article>
+
+        <article class="bento-card tilt-card reveal">
+          <div class="card-icon emerald">🎙️</div>
+          <h3>Live Voice Chat & Random Match</h3>
+          <p>Play Rated/Casual Bullet, Blitz, or Rapid with color choice, Elo filters, post-match Rematch, and in-game Voice Chat requests.</p>
+          <span class="card-tag">WebRTC Audio</span>
+        </article>
+
+        <article class="bento-card tilt-card reveal">
+          <div class="card-icon rose">🎯</div>
+          <h3>Sachai Placement & Fair Elo</h3>
+          <p>Claim Expert or GM? Prove it in a Placement Test Match! First 3 losses from Intermediate+ recalibrate fairly to 185 Elo.</p>
+          <span class="card-tag">Anti-Bluff System</span>
+        </article>
+
+        <article class="bento-card tilt-card reveal">
+          <div class="card-icon violet">🔥</div>
+          <h3>Gen-Z Hinglish Gyaan & Live News</h3>
+          <p>Pull-to-refresh live world chess headlines, tournament spotlights, and Brilliant Moves masterclasses in punchy Hi-English.</p>
+          <span class="card-tag">Live RSS + Curated</span>
+        </article>
+      </div>
+    </section>
+
+    <!-- Interactive 3D & Theme Studio -->
+    <section id="studio" class="section container">
+      <div class="studio-box reveal">
+        <div class="studio-controls">
+          <span class="eyebrow">INTERACTIVE BOARD STUDIO</span>
+          <h2>Switch Themes & <span class="gold-grad">3D Perspective</span> Live</h2>
+          <p>Test how CrownChess feels with Chess.com Green, Royal Walnut, and Ocean Slate boards paired with our 3D tabletop mode.</p>
+
+          <div class="control-group">
+            <label>Board Theme</label>
+            <div class="chip-row" id="theme-chips">
+              <button class="chip active" data-theme="chesscom">Chess.com Green</button>
+              <button class="chip" data-theme="walnut">Royal Walnut</button>
+              <button class="chip" data-theme="bw">Black & White</button>
+              <button class="chip" data-theme="ocean">Ocean Slate</button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <label>Piece Set (Exact App SVGs)</label>
+            <div class="chip-row" id="piece-chips">
+              <button class="chip active" data-piece="pure_wood">Royal Wood</button>
+              <button class="chip" data-piece="wooden_glass">Crystal Glass</button>
+              <button class="chip" data-piece="classic">Neo Staunton</button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <label>Tabletop Mode</label>
+            <div class="chip-row">
+              <button class="chip active" id="toggle-3d-btn">3D Perspective: ON</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="studio-preview">
+          <div class="board-shell is-3d" id="studio-board-shell">
+            <div class="chess-grid" id="studio-chess-grid"></div>
+            <div class="board-slab"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Brilliant Moves Showcase -->
+    <section id="brilliant" class="section container">
+      <div class="section-head reveal">
+        <span class="eyebrow">MASTER THE !! SYMBOL</span>
+        <h2>Built-In <span class="cyan-grad">Brilliant Moves</span> Academy</h2>
+        <p>Learn how Morphy, Kasparov, and modern Indian GMs spot devastating sacrifices.</p>
+      </div>
+
+      <div class="brilliant-row">
+        <div class="bril-card reveal">
+          <span class="badge-bril">!!</span>
+          <h4>16. Qb8+!! — Morphy's Opera Game</h4>
+          <p>Queen sacrifice deflecting Black's Knight off d7 so Rd8# seals checkmate on the very next move.</p>
+        </div>
+        <div class="bril-card reveal">
+          <span class="badge-bril">!!</span>
+          <h4>24. Rxd4!! — Kasparov's Immortal</h4>
+          <p>Sacrificing a full Rook to drag the enemy King into the open center for a relentless mating net.</p>
+        </div>
+        <div class="bril-card reveal">
+          <span class="badge-bril">!!</span>
+          <h4>Bxh7+!! — Classic Greek Gift</h4>
+          <p>The timeless bishop sacrifice followed by Ng5+ and Qh5 to shatter castled King defenses.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download Section -->
+    <section id="download" class="section container">
+      <div class="download-card reveal">
+        <img src="./assets/logo.png" alt="CrownChess App Icon" class="dl-logo" />
+        <div class="dl-info">
+          <span class="eyebrow">READY FOR ANDROID & IOS</span>
+          <h2>Install <span class="gold-grad">CrownChess</span> Today</h2>
+          <p>Download the standalone Android APK built via Expo EAS—no Expo Go required. Play offline puzzles, challenge the 3000 Elo Bot, and analyze every match for free.</p>
+          <div class="dl-actions">
+            <button type="button" id="download-apk-btn" class="btn-primary magnetic">
+              <span class="btn-shine"></span>
+              <span>Download APK (v1.0.0)</span>
+            </button>
+            <button type="button" id="copy-eas-btn" class="btn-glass">Copy EAS Build Command</button>
+          </div>
+          <p class="dl-note" id="dl-status">1-Click Download: Place <code>CrownChess.apk</code> inside <code>WebView/downloads/</code> OR set <code>APK_DOWNLOAD_URL</code> in <code>WebView/app.js</code>.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>CrownChess • Free Forever Chess Alternative • Built with React Native, Stockfish 16 NNUE & Ollama</p>
+  </footer>
+
+  <!-- APK Modal when URL/local file is not yet attached -->
+  <div class="modal-backdrop" id="apk-modal" hidden>
+    <div class="modal-box">
+      <button class="modal-close" id="modal-close">&times;</button>
+      <img src="./assets/logo.png" alt="CrownChess" class="modal-logo" />
+      <h3>Connect Direct 1-Click APK</h3>
+      <p>Option 1: Paste your Expo EAS <code>.apk</code> link below to activate instant 1-click download, or place <code>CrownChess.apk</code> in <code>WebView/downloads/</code>.</p>
+      <div class="modal-input-row">
+        <input type="url" id="apk-url-input" placeholder="https://expo.dev/artifacts/eas/..." />
+        <button type="button" id="save-apk-url-btn" class="btn-primary" style="padding: 10px 14px; font-size: 0.85rem;">Download</button>
+      </div>
+      <p class="modal-sub" style="margin-top: 12px; margin-bottom: 6px;">Option 2: Generate APK in <code>mobile/</code>:</p>
+      <pre><code>cd mobile
+$env:EAS_NO_VCS="1"; eas build -p android --profile preview</code></pre>
+      <a href="https://expo.dev" target="_blank" rel="noreferrer" class="btn-primary" style="width: 100%; justify-content: center;">Open Expo Dashboard →</a>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

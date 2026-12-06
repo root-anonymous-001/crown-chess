@@ -1,0 +1,278 @@
+import Constants from 'expo-constants';
+import { io, Socket } from 'socket.io-client';
+import { AnalyzedMove, ChessArticle } from '../types/chess';
+import { analyzeMatchLocally, chooseLocalBotMove, FALLBACK_ARTICLES } from './localChessEngine';
+
+export function resolveServerUrl(override?: string): string {
+  if (override && override.trim().startsWith('http')) {
+    return override.trim().replace(/\/+$/, '');
+  }
+  if (process.env.EXPO_PUBLIC_SERVER_URL) {
+    return process.env.EXPO_PUBLIC_SERVER_URL.replace(/\/+$/, '');
+  }
+  const hostUri =
+    Constants.expoConfig?.hostUri ||
+    (Constants as unknown as { manifest2?: { extra?: { expoGo?: { debuggerHost?: string } } } })
+      .manifest2?.extra?.expoGo?.debuggerHost ||
+    '';
+  const host = hostUri.split(':')[0];
+  if (host && host !== 'localhost' && host !== '127.0.0.1') {
+    return `http://${host}:4000`;
+  }
+  // In standalone APK builds, Constants.expoConfig.hostUri is empty; default to PC LAN companion server
+  return 'http://192.168.1.4:4000';
+}
+
+let socketInstance: Socket | null = null;
+let socketUrl = '';
+let lastServerFailAt = 0;
+let lastServerOkAt = 0;
+const OFFLINE_COOLDOWN_MS = 90000;
+
+function isServerCoolingDown(): boolean {
+  return lastServerFailAt > lastServerOkAt && Date.now() - lastServerFailAt < OFFLINE_COOLDOWN_MS;
+}
+
+export function resetServerCooldown() {
+  lastServerFailAt = 0;
+}
+
+export function getMatchSocket(overrideUrl?: string): Socket {
+  const url = resolveServerUrl(overrideUrl);
+  if (socketInstance && socketUrl === url) {
+    return socketInstance;
+  }
+  if (socketInstance) {
+    socketInstance.disconnect();
+  }
+  socketUrl = url;
+  socketInstance = io(url, {
+    transports: ['websocket', 'polling'],
+    autoConnect: true,
+    reconnectionAttempts: 3,
+    timeout: 3500,
+  });
+  return socketInstance;
+}
+
+async function postJson<T>(url: string, body: unknown, timeoutMs = 15000): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    lastServerFailAt = 0;
+    lastServerOkAt = Date.now();
+    return (await res.json()) as T;
+  } catch (err) {
+    clearTimeout(timer);
+    throw err;
+  }
+}
+
+export async function checkServerHealth(overrideUrl?: string) {
+  const base = resolveServerUrl(overrideUrl);
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1400);
+    const res = await fetch(`${base}/api/health`, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) {
+      lastServerFailAt = Date.now();
+      return { serverOnline: false, ollamaOnline: false, base };
+    }
+    const data = await res.json();
+    lastServerFailAt = 0;
+    lastServerOkAt = Date.now();
+    return {
+      serverOnline: Boolean(data.ok),
+      ollamaOnline: Boolean(data.ollama?.online),
+      ollamaModel: data.ollama?.model || 'qwen2.5:1.5b',
+      base,
+    };
+  } catch {
+    lastServerFailAt = Date.now();
+    return { serverOnline: false, ollamaOnline: false, base };
+  }
+}
+
+export async function fetchArticles(refreshSeed = 0, overrideUrl?: string): Promise<ChessArticle[]> {
+  if (!isServerCoolingDown()) {
+    const base = resolveServerUrl(overrideUrl);
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1600);
+      const res = await fetch(`${base}/api/articles?refresh=${refreshSeed}`, { signal: controller.signal });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error('Failed');
+      const data = await res.json();
+      lastServerFailAt = 0;
+      lastServerOkAt = Date.now();
+      return Array.isArray(data.articles) ? data.articles : FALLBACK_ARTICLES;
+    } catch {
+      lastServerFailAt = Date.now();
+    }
+  }
+  const shift = refreshSeed % FALLBACK_ARTICLES.length;
+  return [...FALLBACK_ARTICLES.slice(shift), ...FALLBACK_ARTICLES.slice(0, shift)];
+}
+
+async function fetchLichessGrandmasterMove(
+  fen: string,
+  elo: number
+): Promise<{ uci: string; evalCp: number; source: 'lichess-cloud' } | null> {
+  if (elo < 1400) return null;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1400);
+    // 1. Lichess Depth 40-65 Stockfish Cloud Eval (real GM engine over HTTPS!)
+    const cloudRes = await fetch(
+      `https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}&multiPv=1`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (cloudRes.ok) {
+      const data = await cloudRes.json();
+      const firstPv = data?.pvs?.[0];
+      const bestUci = String(firstPv?.moves || '').split(' ')[0];
+      if (bestUci && bestUci.length >= 4) {
+        const cp = typeof firstPv?.cp === 'number'
+          ? firstPv.cp
+          : typeof firstPv?.mate === 'number'
+          ? firstPv.mate > 0 ? 10000 : -10000
+          : 0;
+        return { uci: bestUci, evalCp: cp, source: 'lichess-cloud' };
+      }
+    }
+  } catch {}
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1100);
+    // 2. Lichess Masters Opening Database (2400-2800+ GM theory)
+    const expRes = await fetch(
+      `https://explorer.lichess.ovh/masters?fen=${encodeURIComponent(fen)}`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (expRes.ok) {
+      const data = await expRes.json();
+      const topMove = data?.moves?.[0];
+      if (topMove?.uci && (topMove.white + topMove.draws + topMove.black) >= 3) {
+        return { uci: topMove.uci, evalCp: 0, source: 'lichess-cloud' };
+      }
+    }
+  } catch {}
+
+  return null;
+}
+
+export async function fetchBotMove(
+  fen: string,
+  elo: number,
+  overrideUrl?: string
+): Promise<{ uci: string; evalCp: number; source: 'stockfish' | 'lichess-cloud' | 'on-device' } | null> {
+  const base = resolveServerUrl(overrideUrl);
+  // Skip slow network wait for 90s if companion server recently timed out (e.g. PC is off)
+  if (!isServerCoolingDown()) {
+    try {
+      const data = await postJson<{ uci: string; evalCp: number }>(
+        `${base}/api/bot-move`,
+        { fen, elo },
+        1800
+      );
+      if (data?.uci) {
+        return { uci: data.uci, evalCp: data.evalCp ?? 0, source: 'stockfish' };
+      }
+    } catch {
+      lastServerFailAt = Date.now();
+    }
+  }
+
+  // On 4G/5G without companion PC server, pull real Stockfish depth-65 & GM Masters moves via HTTPS!
+  const cloudGm = await fetchLichessGrandmasterMove(fen, elo);
+  if (cloudGm) return cloudGm;
+
+  const local = chooseLocalBotMove(fen, elo);
+  if (!local) return null;
+  return { uci: local.uci, evalCp: local.evalCp, source: 'on-device' };
+}
+
+export async function fetchPositionEval(
+  fen: string,
+  overrideUrl?: string
+): Promise<{ evalCp: number; mateIn: number | null; evalDisplay: string } | null> {
+  if (isServerCoolingDown()) return null;
+  const base = resolveServerUrl(overrideUrl);
+  try {
+    return await postJson<{ evalCp: number; mateIn: number | null; evalDisplay: string }>(
+      `${base}/api/evaluate`,
+      { fen, depth: 9 },
+      1800
+    );
+  } catch {
+    lastServerFailAt = Date.now();
+    return null;
+  }
+}
+
+async function ensureServerReachableQuick(overrideUrl?: string): Promise<boolean> {
+  if (isServerCoolingDown()) return false;
+  if (Date.now() - lastServerOkAt < 25000) return true;
+  const h = await checkServerHealth(overrideUrl);
+  return h.serverOnline;
+}
+
+export async function analyzeFullMatch(
+  movesSan: string[],
+  overrideUrl?: string
+): Promise<{
+  whiteAccuracy: number;
+  blackAccuracy: number;
+  moves: AnalyzedMove[];
+  engineSource: 'stockfish+ollama' | 'on-device';
+}> {
+  const online = await ensureServerReachableQuick(overrideUrl);
+  if (online) {
+    const base = resolveServerUrl(overrideUrl);
+    try {
+      const data = await postJson<{
+        whiteAccuracy: number;
+        blackAccuracy: number;
+        moves: AnalyzedMove[];
+      }>(`${base}/api/analyze-match`, { moves: movesSan, enrichWithOllama: true }, 45000);
+      if (Array.isArray(data.moves) && data.moves.length > 0) {
+        return { ...data, engineSource: 'stockfish+ollama' };
+      }
+    } catch {
+      lastServerFailAt = Date.now();
+    }
+  }
+  const local = analyzeMatchLocally(movesSan);
+  return { ...local, engineSource: 'on-device' };
+}
+
+export async function askCoach(
+  payload: { fen: string; question: string; bestSan?: string | null; evalDisplay?: string; motifs?: string[] },
+  overrideUrl?: string
+): Promise<{ answer: string; source: string }> {
+  const online = await ensureServerReachableQuick(overrideUrl);
+  if (online) {
+    const base = resolveServerUrl(overrideUrl);
+    try {
+      return await postJson<{ answer: string; source: string }>(`${base}/api/ask-coach`, payload, 12000);
+    } catch {
+      lastServerFailAt = Date.now();
+    }
+  }
+  return {
+    answer: `Bhai yaha ${payload.bestSan || 'center control'} par focus rakho (Eval: ${payload.evalDisplay || '0.0'}). Dhyaan dena: ${(payload.motifs || ['Raja ki safety aur undefended pieces']).join(', ')}.`,
+    source: 'on-device-coach',
+  };
+}

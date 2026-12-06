@@ -1,0 +1,413 @@
+require('dotenv').config();
+const os = require('os');
+const http = require('http');
+const express = require('express');
+const cors = require('cors');
+const { Server } = require('socket.io');
+const { Chess } = require('chess.js');
+
+const {
+  stockfishWorker,
+  cpToWinPercent,
+  moveAccuracyFromWinLoss,
+  formatEvalDisplay,
+} = require('./stockfishEngine');
+const {
+  classifyMove,
+  inspectMoveContext,
+  buildDeterministicExplanation,
+} = require('./tacticalMotifs');
+const {
+  checkOllamaHealth,
+  explainMoveWithOllama,
+  askCoachQuestion,
+} = require('./ollamaCoach');
+const { getArticles } = require('./articlesData');
+const { registerMatchmaking } = require('./matchmaking');
+const { synthesizeIndianSpeechBase64 } = require('./ttsService');
+const nativeFetch = globalThis.fetch ? globalThis.fetch.bind(globalThis) : null;
+
+async function fetchLiveChessHeadlines() {
+  if (!nativeFetch) return [];
+  const out = [];
+  // Fetch live Chess.com RSS headlines (real updated chess news)
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2800);
+    const res = await nativeFetch('https://www.chess.com/rss/news', { signal: controller.signal });
+    clearTimeout(timer);
+    if (res.ok) {
+      const xml = await res.text();
+      const items = xml.match(/<item>[\s\S]*?<\/item>/g) || [];
+      for (const block of items.slice(0, 4)) {
+        const titleMatch = block.match(/<title><!\[CDATA\[([\s\S]*?)\]\]><\/title>|<title>([\s\S]*?)<\/title>/);
+        const descMatch = block.match(/<description><!\[CDATA\[([\s\S]*?)\]\]><\/description>|<description>([\s\S]*?)<\/description>/);
+        const rawTitle = (titleMatch?.[1] || titleMatch?.[2] || '').trim();
+        const rawDesc = (descMatch?.[1] || descMatch?.[2] || '').replace(/<[^>]+>/g, '').trim();
+        if (rawTitle) {
+          out.push({
+            id: `live_${Buffer.from(rawTitle).toString('base64').slice(0, 10)}`,
+            category: 'Live Chess News',
+            title: `${rawTitle} 🔥`,
+            subtitle: rawDesc ? `${rawDesc.slice(0, 120)}...` : 'Taaza world chess update—seedha live feed se!',
+            readTime: '2 min read',
+            author: 'Live Chess Wire',
+            date: 'Live Today',
+            accent: '#38BDF8',
+            fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3',
+            highlightSquares: ['c4', 'f7', 'e4', 'e5'],
+            summary: `${rawDesc || rawTitle}\n\n(Hinglish Takeaway: World chess circuit me har naye event aur top GM games se openings aur endgame ideas seekhna sabse tez rating boost deta hai!)`,
+            sections: [
+              {
+                heading: 'Is News Se Kya Seekhein?',
+                body: 'Top tournament games me players time management aur sharp tactical calculation par sabse zyada focus karte hain. Tum bhi apni next Blitz/Rapid game me center control aur early king safety try karo!',
+              },
+            ],
+          });
+        }
+      }
+    }
+  } catch {}
+  return out;
+}
+
+const PORT = Number(process.env.PORT) || 4000;
+const app = express();
+app.use(cors());
+app.use(express.json({ limit: '2mb' }));
+
+const server = http.createServer(app);
+const io = new Server(server, {
+  cors: { origin: '*', methods: ['GET', 'POST'] },
+});
+registerMatchmaking(io);
+
+app.get('/api/health', async (_req, res) => {
+  const ollama = await checkOllamaHealth();
+  res.json({
+    ok: true,
+    engine: 'Stockfish 16 NNUE WASM',
+    ollama,
+    timestamp: Date.now(),
+  });
+});
+
+app.get('/api/articles', async (req, res) => {
+  const refresh = Number(req.query.refresh || 0);
+  const curated = getArticles(refresh);
+  const liveNews = await fetchLiveChessHeadlines();
+  // Interleave live world chess headlines with rotating Gen-Z Hinglish Gyaan articles
+  const combined = [];
+  const maxLen = Math.max(curated.length, liveNews.length);
+  for (let i = 0; i < maxLen; i++) {
+    if (liveNews[i]) combined.push(liveNews[i]);
+    if (curated[i]) combined.push(curated[i]);
+  }
+  res.json({ articles: combined.slice(0, 8), refreshedAt: Date.now() });
+});
+
+app.post('/api/bot-move', async (req, res) => {
+  try {
+    const { fen, elo = 1200 } = req.body || {};
+    if (!fen) return res.status(400).json({ error: 'fen is required' });
+    const bestUci = await stockfishWorker.chooseBotMove(fen, elo);
+    const evalRes = await stockfishWorker.evaluate(fen, { depth: 8, multiPv: 1, movetimeMs: 140 });
+    res.json({
+      uci: bestUci,
+      evalCp: evalRes.evalCp,
+      mateIn: evalRes.mateIn,
+      evalDisplay: formatEvalDisplay(evalRes.evalCp, evalRes.mateIn),
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Bot move failed' });
+  }
+});
+
+app.post('/api/evaluate', async (req, res) => {
+  try {
+    const { fen, depth = 11 } = req.body || {};
+    if (!fen) return res.status(400).json({ error: 'fen is required' });
+    const evalRes = await stockfishWorker.evaluate(fen, { depth, multiPv: 2 });
+    res.json({
+      ...evalRes,
+      evalDisplay: formatEvalDisplay(evalRes.evalCp, evalRes.mateIn),
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Evaluation failed' });
+  }
+});
+
+app.post('/api/analyze-move', async (req, res) => {
+  try {
+    const { fenBefore, move, ply = 1, useOllama = true } = req.body || {};
+    if (!fenBefore || !move) {
+      return res.status(400).json({ error: 'fenBefore and move are required' });
+    }
+
+    const beforeEval = await stockfishWorker.evaluate(fenBefore, { depth: 11, multiPv: 2 });
+    const context = inspectMoveContext(fenBefore, move, beforeEval.bestUci);
+    if (!context) {
+      return res.status(400).json({ error: 'Invalid move for given FEN' });
+    }
+
+    const afterEval = await stockfishWorker.evaluate(context.fenAfter, { depth: 11, multiPv: 1 });
+    const moverSign = context.turn === 'w' ? 1 : -1;
+    const evalBeforeMover = beforeEval.evalCp * moverSign;
+    const evalAfterMover = afterEval.evalCp * moverSign;
+    const cpLoss = context.givesCheckmate ? 0 : Math.max(0, evalBeforeMover - evalAfterMover);
+    const effectiveBestUci = context.givesCheckmate ? context.uci : beforeEval.bestUci;
+    const effectiveBestSan = context.givesCheckmate ? context.san : context.bestSan;
+
+    const secondLine = beforeEval.pvLines[1];
+    const isOnlyGoodMove =
+      Boolean(secondLine) &&
+      (beforeEval.evalCp - secondLine.evalCp) * moverSign >= 120;
+
+    const classification = classifyMove({
+      cpLoss,
+      playedUci: context.uci,
+      bestUci: effectiveBestUci,
+      isSacrifice: context.isMaterialSacrifice,
+      givesMate: context.givesCheckmate,
+      isOnlyGoodMove,
+      ply,
+      evalAfterMover,
+    });
+
+    const evalDisplay = formatEvalDisplay(afterEval.evalCp, afterEval.mateIn);
+    const fallback = buildDeterministicExplanation({
+      context,
+      classification,
+      cpLoss,
+      evalAfterDisplay: evalDisplay,
+      bestMoveSan: effectiveBestSan,
+      bestMoveUci: effectiveBestUci,
+      fenBefore,
+      oppReplyUci: afterEval.bestUci,
+    });
+
+    const explanation = useOllama
+      ? await explainMoveWithOllama({
+          fenBefore,
+          playedSan: context.san,
+          bestSan: context.bestSan,
+          classification,
+          evalDisplay,
+          motifs: context.motifs,
+          oppPlan: fallback.whatItDoes,
+          bestPvLine: beforeEval.pvLines?.[0]?.pv || [],
+          fallback,
+        })
+      : { ...fallback, source: 'engine-tactical' };
+
+    res.json({
+      ply,
+      turn: context.turn,
+      san: context.san,
+      uci: context.uci,
+      from: context.from,
+      to: context.to,
+      bestUci: beforeEval.bestUci,
+      bestSan: context.bestSan,
+      evalCp: afterEval.evalCp,
+      mateIn: afterEval.mateIn,
+      evalDisplay,
+      cpLoss,
+      classification,
+      motifs: context.motifs,
+      explanation,
+      fenBefore,
+      fenAfter: context.fenAfter,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Move analysis failed' });
+  }
+});
+
+app.post('/api/analyze-match', async (req, res) => {
+  try {
+    const { moves = [], initialFen, enrichWithOllama = true } = req.body || {};
+    if (!Array.isArray(moves) || moves.length === 0) {
+      return res.status(400).json({ error: 'moves array is required' });
+    }
+
+    const chess = initialFen ? new Chess(initialFen) : new Chess();
+    const depth = Number(process.env.STOCKFISH_DEPTH) || 10;
+    const analysis = [];
+    const whiteAccList = [];
+    const blackAccList = [];
+    const counts = {
+      w: { Brilliant: 0, Great: 0, Best: 0, Book: 0, Good: 0, Inaccuracy: 0, Mistake: 0, Blunder: 0 },
+      b: { Brilliant: 0, Great: 0, Best: 0, Book: 0, Good: 0, Inaccuracy: 0, Mistake: 0, Blunder: 0 },
+    };
+
+    let prevEval = await stockfishWorker.evaluate(chess.fen(), { depth, multiPv: 2 });
+
+    for (let i = 0; i < moves.length; i++) {
+      const rawMove = typeof moves[i] === 'string' ? moves[i] : moves[i].san || moves[i].uci;
+      const fenBefore = chess.fen();
+      const context = inspectMoveContext(fenBefore, rawMove, prevEval.bestUci);
+      if (!context) break;
+
+      // Advance main chess state
+      chess.move(context.san);
+      const afterEval = await stockfishWorker.evaluate(context.fenAfter, { depth, multiPv: 2 });
+
+      const moverSign = context.turn === 'w' ? 1 : -1;
+      const evalBeforeMover = prevEval.evalCp * moverSign;
+      const evalAfterMover = afterEval.evalCp * moverSign;
+      const cpLoss = context.givesCheckmate ? 0 : Math.max(0, evalBeforeMover - evalAfterMover);
+      const effectiveBestUci = context.givesCheckmate ? context.uci : prevEval.bestUci;
+      const effectiveBestSan = context.givesCheckmate ? context.san : context.bestSan;
+
+      const winBefore = cpToWinPercent(evalBeforeMover);
+      const winAfter = cpToWinPercent(evalAfterMover);
+      const moveAcc = context.givesCheckmate ? 100 : moveAccuracyFromWinLoss(Math.max(0, winBefore - winAfter));
+
+      if (context.turn === 'w') whiteAccList.push(moveAcc);
+      else blackAccList.push(moveAcc);
+
+      const secondLine = prevEval.pvLines[1];
+      const isOnlyGoodMove =
+        Boolean(secondLine) &&
+        (prevEval.evalCp - secondLine.evalCp) * moverSign >= 120;
+
+      const classification = classifyMove({
+        cpLoss,
+        playedUci: context.uci,
+        bestUci: effectiveBestUci,
+        isSacrifice: context.isMaterialSacrifice,
+        givesMate: context.givesCheckmate,
+        isOnlyGoodMove,
+        ply: i + 1,
+        evalAfterMover,
+      });
+
+      counts[context.turn][classification] = (counts[context.turn][classification] || 0) + 1;
+      const evalDisplay = formatEvalDisplay(afterEval.evalCp, afterEval.mateIn);
+      const fallback = buildDeterministicExplanation({
+        context,
+        classification,
+        cpLoss,
+        evalAfterDisplay: evalDisplay,
+        bestMoveSan: effectiveBestSan,
+        bestMoveUci: effectiveBestUci,
+        fenBefore,
+        oppReplyUci: afterEval.bestUci,
+      });
+
+      analysis.push({
+        ply: i + 1,
+        moveNumber: Math.floor(i / 2) + 1,
+        turn: context.turn,
+        san: context.san,
+        uci: context.uci,
+        from: context.from,
+        to: context.to,
+        bestUci: effectiveBestUci,
+        bestSan: effectiveBestSan,
+        bestPv: prevEval.pvLines?.[0]?.pv || [],
+        evalCp: afterEval.evalCp,
+        mateIn: afterEval.mateIn,
+        evalDisplay,
+        cpLoss,
+        accuracy: Number(moveAcc.toFixed(1)),
+        classification,
+        motifs: context.motifs,
+        explanation: { ...fallback, source: 'engine-tactical' },
+        fenBefore,
+        fenAfter: context.fenAfter,
+      });
+
+      prevEval = afterEval;
+    }
+
+    // Enrich turning points (Brilliant, Blunder, Mistake, Inaccuracy, Great) with Ollama if online
+    if (enrichWithOllama) {
+      const ollamaStatus = await checkOllamaHealth();
+      if (ollamaStatus.online) {
+        const keyIndices = analysis
+          .map((item, idx) => ({ item, idx }))
+          .filter(({ item }) =>
+            ['Brilliant', 'Blunder', 'Mistake', 'Inaccuracy', 'Great'].includes(item.classification)
+          )
+          .slice(0, 10);
+
+        for (const { item, idx } of keyIndices) {
+          analysis[idx].explanation = await explainMoveWithOllama({
+            fenBefore: item.fenBefore,
+            playedSan: item.san,
+            bestSan: item.bestSan,
+            classification: item.classification,
+            evalDisplay: item.evalDisplay,
+            motifs: item.motifs,
+            oppPlan: item.explanation.whatItDoes,
+            bestPvLine: item.bestPv || [],
+            fallback: item.explanation,
+          });
+        }
+      }
+    }
+
+    const avg = (arr) => (arr.length ? Number((arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(1)) : 0);
+
+    res.json({
+      whiteAccuracy: avg(whiteAccList),
+      blackAccuracy: avg(blackAccList),
+      counts,
+      brilliantMoves: analysis.filter((m) => m.classification === 'Brilliant'),
+      moves: analysis,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Match analysis failed' });
+  }
+});
+
+app.post('/api/ask-coach', async (req, res) => {
+  try {
+    const { fen, question, bestSan, evalDisplay, motifs } = req.body || {};
+    if (!fen || !question) {
+      return res.status(400).json({ error: 'fen and question are required' });
+    }
+    const result = await askCoachQuestion({ fen, question, bestSan, evalDisplay, motifs });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Coach failed' });
+  }
+});
+
+app.post('/api/tts', async (req, res) => {
+  try {
+    const { text, voice = 'hi-IN-MadhurNeural' } = req.body || {};
+    if (!text) return res.status(400).json({ error: 'text is required' });
+    const audioBase64 = await synthesizeIndianSpeechBase64(text, voice);
+    if (!audioBase64) return res.status(500).json({ error: 'TTS failed' });
+    res.json({ audioBase64, voice, mime: 'audio/mpeg' });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'TTS generation failed' });
+  }
+});
+
+function getLocalLanIps() {
+  const nets = os.networkInterfaces();
+  const ips = [];
+  for (const name of Object.keys(nets)) {
+    for (const net of nets[name] || []) {
+      if (net.family === 'IPv4' && !net.internal) {
+        ips.push(net.address);
+      }
+    }
+  }
+  return ips;
+}
+
+server.listen(PORT, '0.0.0.0', async () => {
+  const ips = getLocalLanIps();
+  const ollama = await checkOllamaHealth();
+  console.log(`\n♟️  Chess Companion Server listening on port ${PORT}`);
+  console.log(`   Local:   http://localhost:${PORT}`);
+  for (const ip of ips) {
+    console.log(`   LAN:     http://${ip}:${PORT}`);
+  }
+  console.log(`   Ollama:  ${ollama.online ? `ONLINE (${ollama.model})` : 'OFFLINE (engine fallback active)'}\n`);
+});

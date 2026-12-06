@@ -1,0 +1,642 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { BOARD_THEMES, PIECE_STYLES } from '../config/constants';
+import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
+import { checkServerHealth, resolveServerUrl } from '../services/apiService';
+import { updateUserProfileDetails } from '../services/firestoreService';
+import { BoardThemeId, PieceStyleId, TimeCategory } from '../types/chess';
+import { ChessPieceSvg } from '../components/ChessPieceSvg';
+import { stopRoastSpeech } from '../services/voiceCommentator';
+
+function pct(part: number, total: number): string {
+  if (!total) return '0.0%';
+  return `${((part / total) * 100).toFixed(1)}%`;
+}
+
+const AVATAR_EMOJIS = ['♟️', '👑', '♞', '⚡', '🔥', '🦁'];
+const COUNTRY_OPTIONS = ['🇮🇳 India', '🇺🇸 USA', '🇬🇧 UK', '🇳🇴 Norway', '🌍 Global'];
+
+export function AccountScreen() {
+  const { userProfile, refreshProfile, signOut } = useAuth();
+  const {
+    palette,
+    themeMode,
+    boardTheme,
+    pieceStyle,
+    is3DMode,
+    soundEnabled,
+    hapticsEnabled,
+    evalBarEnabled,
+    roastVoiceEnabled,
+    serverUrlOverride,
+    updatePref,
+  } = useTheme();
+
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [editUsername, setEditUsername] = useState(userProfile?.username || '');
+  const [editBio, setEditBio] = useState(userProfile?.bio || '');
+  const [editCountry, setEditCountry] = useState(userProfile?.country || '🇮🇳 India');
+  const [editAvatar, setEditAvatar] = useState(userProfile?.avatarEmoji || '♟️');
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  const [serverDraft, setServerDraft] = useState(serverUrlOverride || '');
+  const [healthInfo, setHealthInfo] = useState<{
+    serverOnline: boolean;
+    ollamaOnline: boolean;
+    ollamaModel?: string;
+    base: string;
+  } | null>(null);
+
+  const testServer = async (customUrl?: string) => {
+    const res = await checkServerHealth(customUrl ?? serverUrlOverride);
+    setHealthInfo(res);
+  };
+
+  useEffect(() => {
+    testServer();
+  }, [serverUrlOverride]);
+
+  const openEditProfile = () => {
+    setEditUsername(userProfile?.username || '');
+    setEditBio(userProfile?.bio || '');
+    setEditCountry(userProfile?.country || '🇮🇳 India');
+    setEditAvatar(userProfile?.avatarEmoji || '♟️');
+    setEditModalOpen(true);
+  };
+
+  const handleSaveProfile = async () => {
+    if (!userProfile) return;
+    setSavingProfile(true);
+    const updated = await updateUserProfileDetails(userProfile, {
+      username: editUsername,
+      bio: editBio,
+      country: editCountry,
+      avatarEmoji: editAvatar,
+    });
+    refreshProfile(updated);
+    setSavingProfile(false);
+    setEditModalOpen(false);
+  };
+
+  const stats = userProfile?.stats;
+  const total = stats?.totalGames || 0;
+  const wins = stats?.wins || 0;
+  const losses = stats?.losses || 0;
+  const draws = stats?.draws || 0;
+
+  const winFlex = total ? Math.max(0.02, wins / total) : 1;
+  const drawFlex = total ? Math.max(0.02, draws / total) : 0;
+  const lossFlex = total ? Math.max(0.02, losses / total) : 0;
+
+  const modeMeta: { key: TimeCategory; label: string; icon: string }[] = [
+    { key: 'bullet', label: 'Bullet', icon: 'rocket-outline' },
+    { key: 'blitz', label: 'Blitz', icon: 'flash-outline' },
+    { key: 'rapid', label: 'Rapid', icon: 'timer-outline' },
+    { key: 'bot', label: 'Bot Arena', icon: 'hardware-chip-outline' },
+  ];
+
+  const firstThree = userProfile?.firstThreeResults || [];
+  const placement = userProfile?.placementTest;
+  const demotions = userProfile?.demotionHistory || [];
+
+  return (
+    <SafeAreaView style={[styles.container, { backgroundColor: palette.bg }]} edges={['top']}>
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        {/* Chess.com-style Public Profile Card */}
+        <View style={[styles.profileCard, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}>
+          <View style={styles.profileTopRow}>
+            <View style={[styles.avatar, { backgroundColor: `${palette.primary}22` }]}>
+              <Text style={{ fontSize: 26 }}>{userProfile?.avatarEmoji || '♟️'}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.name, { color: palette.text }]}>{userProfile?.username || 'Player'}</Text>
+              <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                {userProfile?.country || '🇮🇳 India'} • {userProfile?.email}
+              </Text>
+              <View style={styles.tierRow}>
+                <View style={[styles.tierBadge, { backgroundColor: `${palette.primary}20` }]}>
+                  <Text style={{ color: palette.primary, fontWeight: '800', fontSize: 11.5 }}>
+                    {userProfile?.skillLabel || 'Player'}
+                  </Text>
+                </View>
+                <Text style={{ color: '#F59E0B', fontWeight: '900', fontSize: 14 }}>
+                  {userProfile?.elo || 400} Elo
+                </Text>
+              </View>
+            </View>
+            <Pressable
+              onPress={openEditProfile}
+              style={[styles.editBtn, { backgroundColor: palette.bgElevated, borderColor: palette.cardBorder }]}
+            >
+              <Ionicons name="create-outline" size={16} color={palette.primary} />
+              <Text style={{ color: palette.text, fontWeight: '800', fontSize: 11.5 }}>Edit</Text>
+            </Pressable>
+          </View>
+          {userProfile?.bio ? (
+            <Text style={{ color: palette.textMuted, fontSize: 12.5, marginTop: 10 }}>
+              {userProfile.bio}
+            </Text>
+          ) : null}
+        </View>
+
+        {/* Comprehensive Stats Dashboard */}
+        <Text style={[styles.sectionTitle, { color: palette.text }]}>Lifetime Stats & Percentages</Text>
+        <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}>
+          <View style={styles.statGrid}>
+            <View style={[styles.statBox, { backgroundColor: palette.bgElevated }]}>
+              <Text style={{ color: palette.textMuted, fontSize: 11 }}>Total Matches</Text>
+              <Text style={[styles.statBig, { color: palette.text }]}>{total}</Text>
+            </View>
+            <View style={[styles.statBox, { backgroundColor: palette.bgElevated }]}>
+              <Text style={{ color: '#22C55E', fontSize: 11, fontWeight: '700' }}>Wins ({pct(wins, total)})</Text>
+              <Text style={[styles.statBig, { color: '#22C55E' }]}>{wins}</Text>
+            </View>
+            <View style={[styles.statBox, { backgroundColor: palette.bgElevated }]}>
+              <Text style={{ color: '#EF4444', fontSize: 11, fontWeight: '700' }}>Losses ({pct(losses, total)})</Text>
+              <Text style={[styles.statBig, { color: '#EF4444' }]}>{losses}</Text>
+            </View>
+            <View style={[styles.statBox, { backgroundColor: palette.bgElevated }]}>
+              <Text style={{ color: '#F59E0B', fontSize: 11, fontWeight: '700' }}>Draws ({pct(draws, total)})</Text>
+              <Text style={[styles.statBig, { color: '#F59E0B' }]}>{draws}</Text>
+            </View>
+          </View>
+
+          <View style={styles.ratioBar}>
+            <View style={{ flex: winFlex, backgroundColor: total ? '#22C55E' : '#374151' }} />
+            {total > 0 && draws > 0 && <View style={{ flex: drawFlex, backgroundColor: '#F59E0B' }} />}
+            {total > 0 && losses > 0 && <View style={{ flex: lossFlex, backgroundColor: '#EF4444' }} />}
+          </View>
+
+          <View style={styles.extraStatsRow}>
+            <View style={styles.miniStat}>
+              <Text style={{ color: palette.textMuted, fontSize: 11 }}>Avg Accuracy</Text>
+              <Text style={{ color: palette.text, fontWeight: '900', fontSize: 15 }}>
+                {stats?.avgAccuracy || 0}%
+              </Text>
+            </View>
+            <View style={styles.miniStat}>
+              <Text style={{ color: palette.textMuted, fontSize: 11 }}>Win Streak</Text>
+              <Text style={{ color: palette.text, fontWeight: '900', fontSize: 15 }}>
+                {stats?.currentStreak || 0} (Best {stats?.bestStreak || 0})
+              </Text>
+            </View>
+            <View style={styles.miniStat}>
+              <Text style={{ color: '#22D3EE', fontSize: 11 }}>Brilliant !!</Text>
+              <Text style={{ color: '#22D3EE', fontWeight: '900', fontSize: 15 }}>
+                {stats?.brilliantCount || 0}
+              </Text>
+            </View>
+            <View style={styles.miniStat}>
+              <Text style={{ color: '#F59E0B', fontSize: 11 }}>Puzzles Solved</Text>
+              <Text style={{ color: '#F59E0B', fontWeight: '900', fontSize: 15 }}>
+                {stats?.puzzlesSolved || 0}
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        {/* Per-Mode Rating & Breakdown */}
+        <View style={styles.modeGrid}>
+          {modeMeta.map(({ key, label, icon }) => {
+            const m = stats?.byMode?.[key];
+            const g = m?.games || 0;
+            const w = m?.wins || 0;
+            return (
+              <View
+                key={key}
+                style={[styles.modeCard, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Ionicons name={icon as any} size={16} color={palette.primary} />
+                  <Text style={{ color: palette.text, fontWeight: '800', fontSize: 13 }}>{label}</Text>
+                </View>
+                <Text style={{ color: palette.text, fontWeight: '900', fontSize: 20, marginVertical: 3 }}>
+                  {m?.rating || userProfile?.elo || 400}
+                </Text>
+                <Text style={{ color: palette.textMuted, fontSize: 11 }}>
+                  {g} games • Win {pct(w, g)} • Peak {m?.peakRating || userProfile?.elo || 400}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+
+        {/* Placement Test & Calibration Record */}
+        <Text style={[styles.sectionTitle, { color: palette.text }]}>Placement & Calibration Record</Text>
+        <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.cardBorder, gap: 8 }]}>
+          <Text style={{ color: palette.text, fontWeight: '800', fontSize: 13 }}>
+            First 3 Matches Tracker:{' '}
+            {firstThree.length === 0
+              ? 'No matches recorded yet'
+              : firstThree.map((r) => (r === 'win' ? 'W' : r === 'loss' ? 'L' : 'D')).join(' • ')}
+          </Text>
+          {placement ? (
+            <Text style={{ color: placement.passed ? '#22C55E' : '#F59E0B', fontSize: 12.5, fontWeight: '700' }}>
+              Placement Test: Claimed {placement.claimedLabel} ({placement.claimedElo}) →{' '}
+              {placement.passed ? 'VERIFIED' : `Calibrated to ${placement.assignedLabel} (${placement.assignedElo})`} (
+              {placement.accuracy}% acc)
+            </Text>
+          ) : (
+            <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+              Direct starting tier ({userProfile?.skillLabel}) — no placement test required.
+            </Text>
+          )}
+          {demotions.map((d, i) => (
+            <Text key={i} style={{ color: '#EF4444', fontSize: 12, fontWeight: '700' }}>
+              Demoted: {d.fromTier} ({d.fromElo}) → {d.toTier} ({d.toElo}) • {d.reason}
+            </Text>
+          ))}
+        </View>
+
+        {/* Appearance, 3D & Piece Studio */}
+        <Text style={[styles.sectionTitle, { color: palette.text }]}>Board, 3D & Theme Studio</Text>
+        <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}>
+          <View style={styles.previewRow}>
+            <ChessPieceSvg type="k" color="w" size={54} styleId={pieceStyle} is3D={is3DMode} />
+            <ChessPieceSvg type="q" color="b" size={54} styleId={pieceStyle} is3D={is3DMode} />
+            <ChessPieceSvg type="n" color="w" size={54} styleId={pieceStyle} is3D={is3DMode} />
+          </View>
+
+          <View style={styles.switchRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.switchTitle, { color: palette.text }]}>Dark App Theme</Text>
+              <Text style={{ color: palette.textMuted, fontSize: 11.5 }}>
+                Switch between Dark and Light mode
+              </Text>
+            </View>
+            <Switch
+              value={themeMode === 'dark'}
+              onValueChange={(v) => updatePref('themeMode', v ? 'dark' : 'light')}
+            />
+          </View>
+
+          <View style={styles.switchRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.switchTitle, { color: palette.text }]}>3D Royal Tabletop Switch</Text>
+              <Text style={{ color: palette.textMuted, fontSize: 11.5 }}>
+                Carved pedestal board & upright pieces
+              </Text>
+            </View>
+            <Switch value={is3DMode} onValueChange={(v) => updatePref('is3DMode', v)} />
+          </View>
+
+          <View style={styles.switchRow}>
+            <Text style={[styles.switchTitle, { color: palette.text }]}>Show Eval Bar by Default</Text>
+            <Switch value={evalBarEnabled} onValueChange={(v) => updatePref('evalBarEnabled', v)} />
+          </View>
+
+          <View style={styles.switchRow}>
+            <Text style={[styles.switchTitle, { color: palette.text }]}>Sound Effects</Text>
+            <Switch value={soundEnabled} onValueChange={(v) => updatePref('soundEnabled', v)} />
+          </View>
+
+          <View style={styles.switchRow}>
+            <Text style={[styles.switchTitle, { color: palette.text }]}>Haptic Hit Feedback</Text>
+            <Switch value={hapticsEnabled} onValueChange={(v) => updatePref('hapticsEnabled', v)} />
+          </View>
+
+          <View style={styles.switchRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.switchTitle, { color: palette.text }]}>Roast Voice Commentary</Text>
+              <Text style={{ color: palette.textMuted, fontSize: 11.5 }}>
+                Desi stream-style GM hype & live roast voice
+              </Text>
+            </View>
+            <Switch
+              value={roastVoiceEnabled}
+              onValueChange={(v) => {
+                updatePref('roastVoiceEnabled', v);
+                if (!v) stopRoastSpeech();
+              }}
+            />
+          </View>
+
+          <Text style={[styles.subHead, { color: palette.textMuted }]}>Piece Set</Text>
+          <View style={styles.chipWrap}>
+            {PIECE_STYLES.map((ps) => (
+              <Pressable
+                key={ps.id}
+                onPress={() => updatePref('pieceStyle', ps.id as PieceStyleId)}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: pieceStyle === ps.id ? palette.primary : palette.bgElevated,
+                    borderColor: palette.cardBorder,
+                  },
+                ]}
+              >
+                <Text
+                  style={{
+                    color: pieceStyle === ps.id ? palette.primaryText : palette.text,
+                    fontWeight: '800',
+                    fontSize: 12,
+                  }}
+                >
+                  {ps.name}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+
+          <Text style={[styles.subHead, { color: palette.textMuted }]}>Board Color Theme</Text>
+          <View style={styles.chipWrap}>
+            {Object.values(BOARD_THEMES).map((bt) => (
+              <Pressable
+                key={bt.id}
+                onPress={() => updatePref('boardTheme', bt.id as BoardThemeId)}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: boardTheme === bt.id ? palette.primary : palette.bgElevated,
+                    borderColor: palette.cardBorder,
+                  },
+                ]}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <View style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: bt.dark }} />
+                  <Text
+                    style={{
+                      color: boardTheme === bt.id ? palette.primaryText : palette.text,
+                      fontWeight: '800',
+                      fontSize: 12,
+                    }}
+                  >
+                    {bt.name}
+                  </Text>
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+
+        {/* Companion AI Server & Ollama Connection */}
+        <Text style={[styles.sectionTitle, { color: palette.text }]}>Ollama & Stockfish Server</Text>
+        <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.cardBorder, gap: 8 }]}>
+          <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+            Active URL: {healthInfo?.base || resolveServerUrl(serverUrlOverride)}
+          </Text>
+          <Text style={{ color: healthInfo?.serverOnline ? '#22C55E' : palette.warning, fontWeight: '800', fontSize: 12.5 }}>
+            Server: {healthInfo?.serverOnline ? 'Connected (Stockfish 16 Ready)' : 'Offline (On-Device Engine Active)'}
+          </Text>
+          <Text style={{ color: healthInfo?.ollamaOnline ? '#22D3EE' : palette.textMuted, fontWeight: '700', fontSize: 12 }}>
+            Ollama: {healthInfo?.ollamaOnline ? `Online (${healthInfo.ollamaModel})` : 'Start Ollama on PC for AI Coach'}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+            <TextInput
+              value={serverDraft}
+              onChangeText={setServerDraft}
+              placeholder="Optional override e.g. http://192.168.1.4:4000"
+              placeholderTextColor={palette.textMuted}
+              style={[
+                styles.urlInput,
+                { backgroundColor: palette.inputBg, color: palette.text, borderColor: palette.cardBorder },
+              ]}
+            />
+            <Pressable
+              onPress={() => {
+                updatePref('serverUrlOverride', serverDraft.trim());
+                testServer(serverDraft.trim());
+              }}
+              style={[styles.saveUrlBtn, { backgroundColor: palette.primary }]}
+            >
+              <Text style={{ color: palette.primaryText, fontWeight: '900', fontSize: 12 }}>Save</Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Sign Out */}
+        <Pressable
+          onPress={signOut}
+          style={[styles.signOutBtn, { borderColor: palette.danger, backgroundColor: palette.card }]}
+        >
+          <Ionicons name="log-out-outline" size={18} color={palette.danger} />
+          <Text style={{ color: palette.danger, fontWeight: '900', fontSize: 14 }}>Sign Out</Text>
+        </Pressable>
+      </ScrollView>
+
+      {/* Chess.com-style Profile Editor Modal */}
+      <Modal
+        visible={editModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setEditModalOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.sheet, { backgroundColor: palette.bgElevated, borderColor: palette.cardBorder }]}>
+            <View style={styles.sheetHeader}>
+              <Text style={[styles.sheetTitle, { color: palette.text }]}>Manage Profile</Text>
+              <Pressable onPress={() => setEditModalOpen(false)}>
+                <Ionicons name="close" size={24} color={palette.text} />
+              </Pressable>
+            </View>
+
+            <Text style={[styles.subHead, { color: palette.textMuted }]}>Avatar Badge</Text>
+            <View style={styles.chipWrap}>
+              {AVATAR_EMOJIS.map((em) => (
+                <Pressable
+                  key={em}
+                  onPress={() => setEditAvatar(em)}
+                  style={[
+                    styles.avatarPick,
+                    {
+                      backgroundColor: editAvatar === em ? `${palette.primary}30` : palette.card,
+                      borderColor: editAvatar === em ? palette.primary : palette.cardBorder,
+                    },
+                  ]}
+                >
+                  <Text style={{ fontSize: 22 }}>{em}</Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <Text style={[styles.subHead, { color: palette.textMuted }]}>Username</Text>
+            <TextInput
+              value={editUsername}
+              onChangeText={setEditUsername}
+              placeholder="Enter display username"
+              placeholderTextColor={palette.textMuted}
+              style={[
+                styles.urlInput,
+                { backgroundColor: palette.card, color: palette.text, borderColor: palette.cardBorder, flex: 0 },
+              ]}
+            />
+
+            <Text style={[styles.subHead, { color: palette.textMuted }]}>Bio / Status</Text>
+            <TextInput
+              value={editBio}
+              onChangeText={setEditBio}
+              placeholder="e.g. Grinding to 2000 Elo!"
+              placeholderTextColor={palette.textMuted}
+              style={[
+                styles.urlInput,
+                { backgroundColor: palette.card, color: palette.text, borderColor: palette.cardBorder, flex: 0 },
+              ]}
+            />
+
+            <Text style={[styles.subHead, { color: palette.textMuted }]}>Country</Text>
+            <View style={styles.chipWrap}>
+              {COUNTRY_OPTIONS.map((c) => (
+                <Pressable
+                  key={c}
+                  onPress={() => setEditCountry(c)}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: editCountry === c ? palette.primary : palette.card,
+                      borderColor: palette.cardBorder,
+                    },
+                  ]}
+                >
+                  <Text style={{ color: editCountry === c ? palette.primaryText : palette.text, fontWeight: '800', fontSize: 12 }}>
+                    {c}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <Pressable
+              onPress={handleSaveProfile}
+              disabled={savingProfile}
+              style={[styles.saveProfileBtn, { backgroundColor: palette.primary }]}
+            >
+              <Text style={{ color: palette.primaryText, fontWeight: '900', fontSize: 15 }}>
+                {savingProfile ? 'Saving...' : 'Save Profile'}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  scroll: { padding: 14, gap: 12, paddingBottom: 32 },
+  profileCard: {
+    padding: 15,
+    borderRadius: 18,
+    borderWidth: 1,
+  },
+  profileTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  avatar: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  name: { fontSize: 19, fontWeight: '900' },
+  tierRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 },
+  tierBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
+  sectionTitle: { fontSize: 16, fontWeight: '900', marginTop: 4 },
+  card: { padding: 14, borderRadius: 18, borderWidth: 1 },
+  statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  statBox: { width: '48.5%', padding: 11, borderRadius: 12 },
+  statBig: { fontSize: 22, fontWeight: '900', marginTop: 3 },
+  ratioBar: {
+    height: 10,
+    borderRadius: 5,
+    overflow: 'hidden',
+    flexDirection: 'row',
+    marginVertical: 12,
+  },
+  extraStatsRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  miniStat: { flex: 1, alignItems: 'center' },
+  modeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  modeCard: { width: '48.7%', padding: 12, borderRadius: 15, borderWidth: 1 },
+  previewRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-evenly',
+    paddingVertical: 12,
+    marginBottom: 8,
+    borderRadius: 12,
+    backgroundColor: 'rgba(129,182,76,0.12)',
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 9,
+  },
+  switchTitle: { fontSize: 14, fontWeight: '700' },
+  subHead: { fontSize: 11.5, fontWeight: '800', textTransform: 'uppercase', marginTop: 12, marginBottom: 8 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { paddingHorizontal: 11, paddingVertical: 8, borderRadius: 10, borderWidth: 1 },
+  urlInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 13,
+  },
+  saveUrlBtn: { paddingHorizontal: 14, borderRadius: 10, justifyContent: 'center' },
+  signOutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginTop: 4,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.68)',
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    padding: 18,
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  sheetTitle: { fontSize: 18, fontWeight: '900' },
+  avatarPick: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveProfileBtn: {
+    marginTop: 18,
+    paddingVertical: 14,
+    borderRadius: 14,
+    alignItems: 'center',
+  },
+});

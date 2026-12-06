@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: crownchess-companion-server
+    runtime: node
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: STOCKFISH_DEPTH
+        value: "11"
