@@ -91,6 +91,7 @@ function registerMatchmaking(io) {
           lastMoveAt: Date.now(),
           moves: [],
           status: 'active',
+          disconnectTimers: { w: null, b: null },
         };
         activeMatches.set(matchId, matchState);
 
@@ -131,8 +132,33 @@ function registerMatchmaking(io) {
       socket.emit('matchmaking:left');
     });
 
-    socket.on('match:join', ({ matchId }) => {
-      if (matchId) socket.join(`match:${matchId}`);
+    socket.on('match:join', ({ matchId, color }) => {
+      if (!matchId) return;
+      socket.join(`match:${matchId}`);
+      const match = activeMatches.get(matchId);
+      if (match && match.status === 'active') {
+        const side = color || (match.white.uid === socket.data.uid ? 'w' : match.black.uid === socket.data.uid ? 'b' : null);
+        if (side) {
+          if (side === 'w') match.white.socketId = socket.id;
+          else match.black.socketId = socket.id;
+          if (match.disconnectTimers[side]) {
+            clearTimeout(match.disconnectTimers[side]);
+            match.disconnectTimers[side] = null;
+          }
+          socket.to(`match:${matchId}`).emit('match:opponent_online', { matchId, side });
+        }
+      }
+    });
+
+    socket.on('match:heartbeat', ({ matchId }) => {
+      const match = activeMatches.get(matchId);
+      if (!match || match.status !== 'active') return;
+      const side = match.white.socketId === socket.id || match.white.uid === socket.data.uid ? 'w' : 'b';
+      if (match.disconnectTimers[side]) {
+        clearTimeout(match.disconnectTimers[side]);
+        match.disconnectTimers[side] = null;
+        socket.to(`match:${matchId}`).emit('match:opponent_online', { matchId, side });
+      }
     });
 
     socket.on('match:move', ({ matchId, from, to, promotion }) => {
@@ -245,6 +271,26 @@ function registerMatchmaking(io) {
         if (entry && entry.socketId === socket.id) {
           onlineUsers.delete(socket.data.uid);
         }
+      }
+      // Start 45-second auto-abort / auto-resign countdown for any active match
+      for (const [mId, match] of activeMatches.entries()) {
+        if (match.status !== 'active') continue;
+        let dcSide = null;
+        if (match.white.socketId === socket.id) dcSide = 'w';
+        else if (match.black.socketId === socket.id) dcSide = 'b';
+        if (!dcSide || match.disconnectTimers[dcSide]) continue;
+
+        io.to(`match:${mId}`).emit('match:opponent_offline', { matchId: mId, side: dcSide, graceSec: 45 });
+        match.disconnectTimers[dcSide] = setTimeout(() => {
+          if (match.status !== 'active') return;
+          match.status = 'finished';
+          const isAbort = match.moves.length < 2;
+          io.to(`match:${mId}`).emit('match:ended', {
+            matchId: mId,
+            winner: isAbort ? 'draw' : dcSide === 'w' ? 'b' : 'w',
+            reason: isAbort ? 'Match Aborted (45s Offline)' : 'Opponent Disconnected (45s)',
+          });
+        }, 45000);
       }
     });
   });

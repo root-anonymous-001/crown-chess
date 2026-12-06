@@ -29,16 +29,19 @@ import {
 } from '../services/apiService';
 import {
   completePlacementTest,
+  computeEloDelta,
+  finishFirestoreOnlineMatch,
   joinGlobalFirestoreMatchmaking,
   pushFirestoreOnlineMove,
   resignFirestoreOnlineMatch,
   saveMatchAndUpdateStats,
+  sendFirestoreOnlineHeartbeat,
   sendNotification,
   subscribeFirestoreOnlineMatch,
+  updateFirestoreOnlineVoice,
 } from '../services/firestoreService';
-import { analyzeMatchLocally, evaluateStaticCp } from '../services/localChessEngine';
+import { evaluateStaticCp } from '../services/localChessEngine';
 import { playChessEffect, SoundEffectType } from '../services/soundService';
-import { speakMatchEvent, stopRoastSpeech } from '../services/voiceCommentator';
 import {
   BoardThemeId,
   MatchRecord,
@@ -96,7 +99,6 @@ export function MatchScreen() {
     soundEnabled,
     hapticsEnabled,
     evalBarEnabled,
-    roastVoiceEnabled,
     serverUrlOverride,
     updatePref,
   } = useTheme();
@@ -131,10 +133,18 @@ export function MatchScreen() {
   const [firestoreMatchId, setFirestoreMatchId] = useState<string | null>(null);
   const [searchingOnline, setSearchingOnline] = useState(!isPlacementTest && params.mode === 'online');
   const [searchSeconds, setSearchSeconds] = useState(0);
+  const [selfOfflineSec, setSelfOfflineSec] = useState(0);
+  const [oppOfflineSec, setOppOfflineSec] = useState(0);
   const matchedLockRef = useRef(false);
+  const oppLastSeenRef = useRef<number>(Date.now());
+  const oppSocketOfflineSinceRef = useRef<number | null>(null);
 
   const [whiteTimeMs, setWhiteTimeMs] = useState(baseMs);
   const [blackTimeMs, setBlackTimeMs] = useState(baseMs);
+  const whiteTimeRef = useRef(baseMs);
+  const blackTimeRef = useRef(baseMs);
+  whiteTimeRef.current = whiteTimeMs;
+  blackTimeRef.current = blackTimeMs;
   const [evalCp, setEvalCp] = useState(0);
   const [mateIn, setMateIn] = useState<number | null>(null);
   const [botThinking, setBotThinking] = useState(false);
@@ -191,19 +201,9 @@ export function MatchScreen() {
 
       setHitEffect({ id: Date.now(), square: move.to, kind });
       playChessEffect(sound, { soundEnabled, hapticsEnabled });
-
-      if (currentChess.isCheckmate()) {
-        speakMatchEvent('checkmate', roastVoiceEnabled, serverUrlOverride);
-      } else if (currentChess.inCheck()) {
-        speakMatchEvent('check', roastVoiceEnabled, serverUrlOverride);
-      } else if (move.captured) {
-        speakMatchEvent('capture', roastVoiceEnabled, serverUrlOverride);
-      }
     },
-    [soundEnabled, hapticsEnabled, roastVoiceEnabled, serverUrlOverride]
+    [soundEnabled, hapticsEnabled]
   );
-
-  useEffect(() => () => stopRoastSpeech(), []);
 
   const refreshEval = useCallback(
     async (currentFen: string) => {
@@ -220,81 +220,112 @@ export function MatchScreen() {
   );
 
   const finalizeMatch = useCallback(
-    async (result: 'win' | 'loss' | 'draw', reason: string) => {
+    (result: 'win' | 'loss' | 'draw', reason: string) => {
       if (gameEndedRef.current) return;
       gameEndedRef.current = true;
       setVoiceActive(false);
+      setBotThinking(false);
+      setSelfOfflineSec(0);
+      setOppOfflineSec(0);
 
       playChessEffect(result === 'win' ? 'victory' : 'defeat', { soundEnabled, hapticsEnabled });
 
       const sanHistory = chessRef.current.history();
-      const quickLocal = analyzeMatchLocally(sanHistory);
-      const playerAcc = myColor === 'w' ? quickLocal.whiteAccuracy : quickLocal.blackAccuracy;
-      const brilliantMoments = quickLocal.moves
-        .filter((m) => m.classification === 'Brilliant')
-        .map((m) => ({
-          san: m.san,
-          fenBefore: m.fenBefore,
-          fenAfter: m.fenAfter,
-          from: m.from,
-          to: m.to,
-          opponentName,
-          headline: m.explanation.headline,
-        }));
+      const isAbort = reason.toLowerCase().includes('abort');
+      const eloBefore = userProfile?.elo || 400;
+      const score: 1 | 0.5 | 0 = result === 'win' ? 1 : result === 'draw' ? 0.5 : 0;
+      const estimatedDelta =
+        isAbort || params.isRated === false ? 0 : computeEloDelta(eloBefore, opponentElo, score);
 
-      let savedMatch: MatchRecord | undefined;
-      let demotionTriggered = false;
-      let placementResult: PlacementTestRecord | undefined;
+      const optimisticMatch: MatchRecord = {
+        id: `m_temp_${Date.now()}`,
+        mode: isBotActive ? 'bot' : params.category === 'bot' ? 'blitz' : params.category,
+        timeControl: params.timeControl,
+        isBot: isBotActive,
+        isPlacementTest,
+        isRated: !isAbort && params.isRated !== false,
+        botElo: isBotActive ? botElo : undefined,
+        playerColor: myColor,
+        opponentUid: opponentUid || 'opponent',
+        opponentName,
+        opponentElo,
+        result,
+        reason,
+        whiteAccuracy: 0,
+        blackAccuracy: 0,
+        movesSan: sanHistory,
+        analyzedMoves: [],
+        brilliantMovesCount: 0,
+        eloBefore,
+        eloAfter: Math.max(100, eloBefore + estimatedDelta),
+        eloDelta: estimatedDelta,
+        createdAt: Date.now(),
+      };
 
-      if (userProfile) {
-        let activeProfile = userProfile;
-        if (isPlacementTest && userProfile.pendingPlacementTest) {
-          const testOutcome = await completePlacementTest(userProfile, {
-            result,
-            accuracy: playerAcc || 45,
-            movesSan: sanHistory,
-            reason,
-          });
-          activeProfile = testOutcome.updatedProfile;
-          placementResult = testOutcome.testRecord;
-        }
-
-        const saved = await saveMatchAndUpdateStats(activeProfile, {
-          mode: isBotActive ? 'bot' : params.category === 'bot' ? 'blitz' : params.category,
-          timeControl: params.timeControl,
-          isBot: isBotActive,
-          isPlacementTest,
-          isRated: params.isRated !== false,
-          botElo: isBotActive ? botElo : undefined,
-          playerColor: myColor,
-          opponentUid: opponentUid || 'opponent',
-          opponentName,
-          opponentElo,
+      const showPopupNow = () => {
+        setGameOverState({
           result,
           reason,
-          whiteAccuracy: quickLocal.whiteAccuracy,
-          blackAccuracy: quickLocal.blackAccuracy,
-          movesSan: sanHistory,
-          analyzedMoves: quickLocal.moves,
-          brilliantMovesCount: brilliantMoments.length,
-          brilliantMoments,
+          savedMatch: optimisticMatch,
         });
-        refreshProfile(saved.updatedProfile);
-        savedMatch = saved.savedMatch;
-        demotionTriggered = saved.demotionTriggered;
+      };
+
+      if (reason === 'Checkmate' || reason === 'Stalemate') {
+        setTimeout(showPopupNow, 650);
+      } else {
+        showPopupNow();
       }
 
-      const delayModalMs =
-        reason === 'Checkmate' || reason === 'Stalemate' ? 1200 : 0;
-      if (delayModalMs > 0) {
-        setTimeout(() => {
-          setGameOverState({ result, reason, savedMatch, demotionTriggered, placementResult });
-        }, delayModalMs);
-      } else {
-        setGameOverState({ result, reason, savedMatch, demotionTriggered, placementResult });
+      if (userProfile && !isAbort) {
+        void (async () => {
+          try {
+            let activeProfile = userProfile;
+            let placementResult: PlacementTestRecord | undefined;
+            if (isPlacementTest && userProfile.pendingPlacementTest) {
+              const testOutcome = await completePlacementTest(userProfile, {
+                result,
+                accuracy: result === 'win' ? 82 : result === 'draw' ? 68 : 48,
+                movesSan: sanHistory,
+                reason,
+              });
+              activeProfile = testOutcome.updatedProfile;
+              placementResult = testOutcome.testRecord;
+            }
+
+            const saved = await saveMatchAndUpdateStats(activeProfile, {
+              mode: isBotActive ? 'bot' : params.category === 'bot' ? 'blitz' : params.category,
+              timeControl: params.timeControl,
+              isBot: isBotActive,
+              isPlacementTest,
+              isRated: params.isRated !== false,
+              botElo: isBotActive ? botElo : undefined,
+              playerColor: myColor,
+              opponentUid: opponentUid || 'opponent',
+              opponentName,
+              opponentElo,
+              result,
+              reason,
+              whiteAccuracy: 0,
+              blackAccuracy: 0,
+              movesSan: sanHistory,
+              analyzedMoves: [],
+              brilliantMovesCount: 0,
+              brilliantMoments: [],
+            });
+            refreshProfile(saved.updatedProfile);
+            setGameOverState((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    savedMatch: saved.savedMatch,
+                    demotionTriggered: saved.demotionTriggered,
+                    placementResult,
+                  }
+                : prev
+            );
+          } catch {}
+        })();
       }
-      // Do NOT cover the game-over celebration with an ad immediately!
-      // Interstitial only shows after user taps Deep Analyze.
     },
     [
       soundEnabled,
@@ -305,6 +336,7 @@ export function MatchScreen() {
       isBotActive,
       params.category,
       params.timeControl,
+      params.isRated,
       botElo,
       myColor,
       opponentUid,
@@ -477,6 +509,17 @@ export function MatchScreen() {
       finalizeRef.current(res, data.reason || 'Match Ended');
     };
 
+    const onOppOffline = () => {
+      if (!oppSocketOfflineSinceRef.current) {
+        oppSocketOfflineSinceRef.current = Date.now();
+      }
+    };
+
+    const onOppOnline = () => {
+      oppSocketOfflineSinceRef.current = null;
+      setOppOfflineSec(0);
+    };
+
     const onVoiceRequested = (data: any) => {
       playChessEffect('notify', { soundEnabled, hapticsEnabled });
       setIncomingVoiceReq({ fromName: data.fromName || 'Opponent' });
@@ -502,6 +545,8 @@ export function MatchScreen() {
     socket.on('matchmaking:found', onFound);
     socket.on('match:moved', onMoved);
     socket.on('match:ended', onEnded);
+    socket.on('match:opponent_offline', onOppOffline);
+    socket.on('match:opponent_online', onOppOnline);
     socket.on('voice:requested', onVoiceRequested);
     socket.on('voice:accepted', onVoiceAccepted);
     socket.on('voice:signal', onVoiceSignal);
@@ -566,6 +611,8 @@ export function MatchScreen() {
       socket.off('matchmaking:found', onFound);
       socket.off('match:moved', onMoved);
       socket.off('match:ended', onEnded);
+      socket.off('match:opponent_offline', onOppOffline);
+      socket.off('match:opponent_online', onOppOnline);
       socket.off('voice:requested', onVoiceRequested);
       socket.off('voice:accepted', onVoiceAccepted);
       socket.off('voice:signal', onVoiceSignal);
@@ -599,40 +646,151 @@ export function MatchScreen() {
       }
       if (typeof matchDoc.whiteTimeMs === 'number') setWhiteTimeMs(matchDoc.whiteTimeMs);
       if (typeof matchDoc.blackTimeMs === 'number') setBlackTimeMs(matchDoc.blackTimeMs);
+      const oppHeartbeat = myColor === 'w' ? matchDoc.blackLastSeen : matchDoc.whiteLastSeen;
+      if (typeof oppHeartbeat === 'number' && oppHeartbeat > oppLastSeenRef.current) {
+        oppLastSeenRef.current = oppHeartbeat;
+        setOppOfflineSec(0);
+      }
       if (matchDoc.status === 'ended' && !gameEndedRef.current) {
         const res =
           matchDoc.winner === 'draw' ? 'draw' : matchDoc.winner === myColor ? 'win' : 'loss';
         finalizeRef.current(res, matchDoc.reason || 'Match Ended');
       }
+      if (matchDoc.voiceRequest && matchDoc.voiceRequest.fromUid !== userProfile?.uid && !voiceActive) {
+        setIncomingVoiceReq({ fromName: matchDoc.voiceRequest.fromName || 'Opponent' });
+      }
+      if (matchDoc.voiceAcceptedBy && matchDoc.voiceAcceptedBy !== userProfile?.uid) {
+        setVoiceInitiator(true);
+        setVoiceActive(true);
+        setVoiceStatus('connecting');
+      }
+      if (matchDoc.voiceSignal && matchDoc.voiceSignal.fromUid !== userProfile?.uid) {
+        setIncomingSignal(matchDoc.voiceSignal.signal);
+      }
+      if (matchDoc.voiceEndedAt) {
+        setVoiceActive(false);
+        setVoiceStatus('idle');
+      }
     });
     return unsub;
-  }, [firestoreMatchId, myColor]);
+  }, [firestoreMatchId, myColor, userProfile?.uid, voiceActive]);
 
-  // Countdown Clock Ticker
+  // 45-Second Offline Auto-Abort / Auto-Resign Watchdog for Online Player Matches
+  useEffect(() => {
+    if (searchingOnline || isBotActive || isPlacementTest || gameEndedRef.current) return;
+    if (!firestoreMatchId && !onlineMatchId) return;
+
+    oppLastSeenRef.current = Date.now();
+    let selfOfflineStart: number | null = null;
+
+    const pingConnectivityAndSendHeartbeat = async () => {
+      if (gameEndedRef.current) return;
+      try {
+        if (firestoreMatchId) {
+          await sendFirestoreOnlineHeartbeat(firestoreMatchId, myColor);
+        } else if (onlineMatchId) {
+          const sock = getMatchSocket(serverUrlOverride);
+          if (!sock.connected) throw new Error('socket disconnected');
+          sock.emit('match:heartbeat', { matchId: onlineMatchId });
+        }
+        selfOfflineStart = null;
+        setSelfOfflineSec(0);
+      } catch {
+        if (!selfOfflineStart) selfOfflineStart = Date.now();
+      }
+    };
+
+    pingConnectivityAndSendHeartbeat();
+    const hbInterval = setInterval(pingConnectivityAndSendHeartbeat, 5000);
+
+    const watchInterval = setInterval(() => {
+      if (gameEndedRef.current) {
+        clearInterval(hbInterval);
+        clearInterval(watchInterval);
+        return;
+      }
+
+      const plyCount = chessRef.current.history().length;
+
+      if (selfOfflineStart) {
+        const sSec = Math.floor((Date.now() - selfOfflineStart) / 1000);
+        setSelfOfflineSec(sSec);
+        if (sSec >= 45) {
+          const isAbort = plyCount < 2;
+          const winner: 'w' | 'b' | 'draw' = isAbort ? 'draw' : myColor === 'w' ? 'b' : 'w';
+          const reason = isAbort ? 'Match Aborted (45s Offline)' : 'Network Disconnect (45s Auto-Resign)';
+          if (firestoreMatchId) {
+            finishFirestoreOnlineMatch(firestoreMatchId, winner, reason).catch(() => {});
+          }
+          finalizeRef.current(isAbort ? 'draw' : 'loss', reason);
+          return;
+        }
+      }
+
+      if (firestoreMatchId) {
+        const oSec = Math.floor((Date.now() - oppLastSeenRef.current) / 1000);
+        setOppOfflineSec(oSec >= 10 ? oSec : 0);
+        if (oSec >= 45) {
+          const isAbort = plyCount < 2;
+          const winner: 'w' | 'b' | 'draw' = isAbort ? 'draw' : myColor;
+          const reason = isAbort ? 'Match Aborted (45s Offline)' : 'Opponent Disconnected (45s)';
+          finishFirestoreOnlineMatch(firestoreMatchId, winner, reason).catch(() => {});
+          finalizeRef.current(isAbort ? 'draw' : 'win', reason);
+        }
+      } else if (onlineMatchId && oppSocketOfflineSinceRef.current) {
+        const oSec = Math.floor((Date.now() - oppSocketOfflineSinceRef.current) / 1000);
+        setOppOfflineSec(oSec);
+        if (oSec >= 45) {
+          const isAbort = plyCount < 2;
+          finalizeRef.current(
+            isAbort ? 'draw' : 'win',
+            isAbort ? 'Match Aborted (45s Offline)' : 'Opponent Disconnected (45s)'
+          );
+        }
+      }
+    }, 1000);
+
+    return () => {
+      clearInterval(hbInterval);
+      clearInterval(watchInterval);
+    };
+  }, [searchingOnline, isBotActive, isPlacementTest, firestoreMatchId, onlineMatchId, myColor, serverUrlOverride]);
+
+  // Countdown Clock Ticker (strictly outside React state updater so Timeout NEVER freezes!)
   useEffect(() => {
     if (searchingOnline || gameEndedRef.current) return;
     const interval = setInterval(() => {
+      if (gameEndedRef.current) {
+        clearInterval(interval);
+        return;
+      }
       const turn = chessRef.current.turn();
       if (turn === 'w') {
-        setWhiteTimeMs((prev) => {
-          if (prev <= 200) {
-            finalizeRef.current(myColor === 'w' ? 'loss' : 'win', 'Time Out');
-            return 0;
+        const nextW = Math.max(0, whiteTimeRef.current - 200);
+        whiteTimeRef.current = nextW;
+        setWhiteTimeMs(nextW);
+        if (nextW <= 0) {
+          clearInterval(interval);
+          if (firestoreMatchId) {
+            finishFirestoreOnlineMatch(firestoreMatchId, 'b', 'Time Out').catch(() => {});
           }
-          return prev - 200;
-        });
+          finalizeRef.current(myColor === 'w' ? 'loss' : 'win', 'Time Out');
+        }
       } else {
-        setBlackTimeMs((prev) => {
-          if (prev <= 200) {
-            finalizeRef.current(myColor === 'b' ? 'loss' : 'win', 'Time Out');
-            return 0;
+        const nextB = Math.max(0, blackTimeRef.current - 200);
+        blackTimeRef.current = nextB;
+        setBlackTimeMs(nextB);
+        if (nextB <= 0) {
+          clearInterval(interval);
+          if (firestoreMatchId) {
+            finishFirestoreOnlineMatch(firestoreMatchId, 'w', 'Time Out').catch(() => {});
           }
-          return prev - 200;
-        });
+          finalizeRef.current(myColor === 'b' ? 'loss' : 'win', 'Time Out');
+        }
       }
     }, 200);
     return () => clearInterval(interval);
-  }, [searchingOnline, myColor]);
+  }, [searchingOnline, myColor, firestoreMatchId]);
 
   const handlePlayerMove = (from: string, to: string, promotion?: 'q' | 'r' | 'b' | 'n') => {
     if (gameEndedRef.current || searchingOnline) return;
@@ -705,10 +863,16 @@ export function MatchScreen() {
         fromName: userProfile?.username || 'Opponent',
       });
       setVoiceStatus('ringing');
-    } else {
-      setVoiceInitiator(true);
-      setVoiceActive((prev) => !prev);
-      setVoiceStatus((prev) => (prev === 'connected' ? 'idle' : 'bot-mic-preview'));
+    } else if (firestoreMatchId) {
+      updateFirestoreOnlineVoice(firestoreMatchId, {
+        voiceRequest: {
+          fromUid: userProfile?.uid || 'player',
+          fromName: userProfile?.username || 'Opponent',
+          at: Date.now(),
+        },
+        voiceEndedAt: null,
+      }).catch(() => {});
+      setVoiceStatus('ringing');
     }
   };
 
@@ -725,6 +889,11 @@ export function MatchScreen() {
         matchId: onlineMatchId,
         byUid: userProfile?.uid,
       });
+    } else if (firestoreMatchId) {
+      updateFirestoreOnlineVoice(firestoreMatchId, {
+        voiceRequest: null,
+        voiceAcceptedBy: userProfile?.uid || 'opponent',
+      }).catch(() => {});
     }
   };
 
@@ -767,7 +936,7 @@ export function MatchScreen() {
           </Text>
         </View>
 
-        {!isPlacementTest && (
+        {!isPlacementTest && !isBotActive && Boolean(onlineMatchId || firestoreMatchId) && (
           <Pressable
             onPress={handleRequestVoiceChat}
             style={[
@@ -832,11 +1001,35 @@ export function MatchScreen() {
                   matchId: onlineMatchId,
                   byUid: userProfile?.uid,
                 });
+              } else if (firestoreMatchId) {
+                updateFirestoreOnlineVoice(firestoreMatchId, {
+                  voiceRequest: null,
+                  voiceEndedAt: Date.now(),
+                }).catch(() => {});
               }
             }}
           >
             <Text style={{ color: palette.danger, fontWeight: '800', fontSize: 12 }}>End</Text>
           </Pressable>
+        </View>
+      )}
+
+      {!searchingOnline && (selfOfflineSec >= 5 || oppOfflineSec >= 10) && !gameOverState && (
+        <View
+          style={[
+            styles.testBanner,
+            {
+              backgroundColor: 'rgba(239, 68, 68, 0.16)',
+              borderColor: '#EF4444',
+            },
+          ]}
+        >
+          <Ionicons name="wifi-outline" size={16} color="#EF4444" />
+          <Text style={{ color: '#EF4444', fontSize: 11.5, fontWeight: '800', flex: 1 }}>
+            {selfOfflineSec >= 5
+              ? `Connection lost! Auto-${movesSan.length < 2 ? 'Abort' : 'Resign'} in ${Math.max(0, 45 - selfOfflineSec)}s`
+              : `Opponent offline! Auto-${movesSan.length < 2 ? 'Abort' : 'Win'} in ${Math.max(0, 45 - oppOfflineSec)}s`}
+          </Text>
         </View>
       )}
 
@@ -1031,6 +1224,10 @@ export function MatchScreen() {
               signal,
               fromUid: userProfile?.uid,
             });
+          } else if (firestoreMatchId) {
+            updateFirestoreOnlineVoice(firestoreMatchId, {
+              voiceSignal: { fromUid: userProfile?.uid || 'player', signal, at: Date.now() },
+            }).catch(() => {});
           }
         }}
         onStatusChange={setVoiceStatus}
@@ -1082,22 +1279,6 @@ export function MatchScreen() {
               <View style={styles.settingItem}>
                 <Text style={[styles.settingLabel, { color: palette.text }]}>Haptic Hit Feedback</Text>
                 <Switch value={hapticsEnabled} onValueChange={(v) => updatePref('hapticsEnabled', v)} />
-              </View>
-
-              <View style={styles.settingItem}>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.settingLabel, { color: palette.text }]}>Roast Voice Commentary</Text>
-                  <Text style={{ color: palette.textMuted, fontSize: 11.5 }}>
-                    Hinglish GM hype & live stream banter
-                  </Text>
-                </View>
-                <Switch
-                  value={roastVoiceEnabled}
-                  onValueChange={(v) => {
-                    updatePref('roastVoiceEnabled', v);
-                    if (!v) stopRoastSpeech();
-                  }}
-                />
               </View>
 
               <Text style={[styles.sectionHead, { color: palette.textMuted }]}>Piece Finish</Text>
@@ -1179,6 +1360,11 @@ export function MatchScreen() {
                       matchId: onlineMatchId,
                       byUid: userProfile?.uid,
                     });
+                  } else if (firestoreMatchId) {
+                    updateFirestoreOnlineVoice(firestoreMatchId, {
+                      voiceRequest: null,
+                      voiceEndedAt: Date.now(),
+                    }).catch(() => {});
                   }
                 }}
                 style={[styles.modalBtn, { backgroundColor: palette.bgElevated }]}

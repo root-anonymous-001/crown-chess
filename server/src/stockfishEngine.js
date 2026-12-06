@@ -235,15 +235,15 @@ class StockfishWorker {
           }
         };
 
-        const movetime = clampedElo >= 2850 ? 1350 : clampedElo >= 2200 ? 750 : 400;
+        const movetime = clampedElo >= 2600 ? 1800 : clampedElo >= 2000 ? 1050 : 480;
         const timeout = setTimeout(() => {
           this.send('stop');
           setTimeout(finish, 120);
-        }, movetime + 1800);
+        }, movetime + 2200);
 
         this.listeners.push(onLine);
         this.send('setoption name MultiPV value 1');
-        if (clampedElo >= 2851) {
+        if (clampedElo >= 2750) {
           this.send('setoption name UCI_LimitStrength value false');
           this.send('setoption name Skill Level value 20');
         } else {

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Image,
   Modal,
   Pressable,
   RefreshControl,
@@ -15,7 +16,7 @@ import { getBotLabelForElo, TIME_CONTROLS } from '../config/constants';
 import { BRILLIANT_PLANNING_STEPS, FAMOUS_BRILLIANT_GAMES } from '../config/brilliantGuideData';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { fetchArticles } from '../services/apiService';
+import { fetchArticles, warmCloudServer } from '../services/apiService';
 import { fetchBrilliantMoments, fetchLast30Matches } from '../services/firestoreService';
 import { buildPersonalTrainingReport } from '../services/trainingCoach';
 import { BrilliantMoment, ChessArticle, MatchRecord } from '../types/chess';
@@ -64,6 +65,7 @@ export function HomeScreen() {
   );
 
   useEffect(() => {
+    warmCloudServer();
     loadDashboard(0);
   }, []);
 
@@ -97,10 +99,17 @@ export function HomeScreen() {
       >
         {/* Top Greeting, Search Players & Elo Header */}
         <View style={styles.topRow}>
+          {userProfile?.photoURL ? (
+            <Image
+              source={{ uri: userProfile.photoURL }}
+              style={{ width: 38, height: 38, borderRadius: 19, marginRight: 10, borderWidth: 1.5, borderColor: palette.primary }}
+              resizeMode="cover"
+            />
+          ) : null}
           <View style={{ flex: 1 }}>
             <Text style={[styles.greeting, { color: palette.textMuted }]}>Welcome back,</Text>
             <Text style={[styles.username, { color: palette.text }]} numberOfLines={1}>
-              {userProfile?.avatarEmoji ? `${userProfile.avatarEmoji} ` : ''}
+              {!userProfile?.photoURL && userProfile?.avatarEmoji ? `${userProfile.avatarEmoji} ` : ''}
               {userProfile?.username || 'Chess Master'}
             </Text>
           </View>

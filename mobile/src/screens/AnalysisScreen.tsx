@@ -20,7 +20,6 @@ import { useTheme } from '../context/ThemeContext';
 import { analyzeFullMatch, askCoach } from '../services/apiService';
 import { updateMatchAnalysisInStore } from '../services/firestoreService';
 import { analyzeMatchLocallyAsync } from '../services/localChessEngine';
-import { speakRoastLine, stopRoastSpeech } from '../services/voiceCommentator';
 import { AnalyzedMove, MatchRecord } from '../types/chess';
 import { ChessBoardView } from '../components/ChessBoardView';
 import { EvaluationBar } from '../components/EvaluationBar';
@@ -95,8 +94,6 @@ export function AnalysisScreen() {
   useEffect(() => {
     setCoachReply(null);
   }, [plyIndex]);
-
-  useEffect(() => () => stopRoastSpeech(), []);
 
   useEffect(() => {
     if (!autoPlaying) return;
@@ -343,32 +340,9 @@ export function AnalysisScreen() {
                   {classMeta?.symbol} {currentMove.classification}
                 </Text>
               </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Pressable
-                  onPress={() =>
-                    speakRoastLine(
-                      `${currentMove.explanation.whyPlayed} ${currentMove.explanation.whatItDoes}`,
-                      true,
-                      serverUrlOverride
-                    )
-                  }
-                  style={[
-                    styles.badge,
-                    {
-                      backgroundColor: 'rgba(139, 92, 246, 0.16)',
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 4,
-                    },
-                  ]}
-                >
-                  <Ionicons name="volume-high" size={13} color="#A78BFA" />
-                  <Text style={{ color: '#A78BFA', fontWeight: '800', fontSize: 11.5 }}>Speak Roast</Text>
-                </Pressable>
-                <Text style={{ color: palette.text, fontWeight: '900', fontSize: 15 }}>
-                  {currentMove.san} ({currentMove.evalDisplay})
-                </Text>
-              </View>
+              <Text style={{ color: palette.text, fontWeight: '900', fontSize: 15 }}>
+                {currentMove.san} ({currentMove.evalDisplay})
+              </Text>
             </View>
 
             <Text style={[styles.secLabel, { color: palette.primary }]}>Ye Chaal Kyu Chali?</Text>

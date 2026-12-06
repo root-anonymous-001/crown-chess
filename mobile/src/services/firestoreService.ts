@@ -60,9 +60,22 @@ export async function getOrCreateUserProfile({
         const data = snap.data() as UserProfile;
         const normalized: UserProfile = {
           ...data,
+          email: email || data.email || '',
+          photoURL: photoURL || data.photoURL || null,
+          username:
+            data.username && data.username !== 'Chess Player'
+              ? data.username
+              : displayName || data.username || email.split('@')[0] || 'Chess Player',
           firstThreeResults: Array.isArray(data.firstThreeResults) ? data.firstThreeResults : [],
           demotionHistory: Array.isArray(data.demotionHistory) ? data.demotionHistory : [],
         };
+        if (
+          (photoURL && photoURL !== data.photoURL) ||
+          (email && email !== data.email) ||
+          normalized.username !== data.username
+        ) {
+          setDoc(ref, { email: normalized.email, photoURL: normalized.photoURL, username: normalized.username }, { merge: true }).catch(() => {});
+        }
         await AsyncStorage.setItem(`${LOCAL_PROFILE_KEY}${uid}`, JSON.stringify(normalized));
         return normalized;
       }
@@ -673,6 +686,12 @@ export interface OnlineMatchDoc {
   status: 'active' | 'ended';
   winner: 'w' | 'b' | 'draw' | null;
   reason: string | null;
+  whiteLastSeen?: number;
+  blackLastSeen?: number;
+  voiceRequest?: { fromUid: string; fromName: string; at: number } | null;
+  voiceAcceptedBy?: string | null;
+  voiceEndedAt?: number | null;
+  voiceSignal?: { fromUid: string; signal: unknown; at: number } | null;
   updatedAt: number;
 }
 
@@ -771,6 +790,8 @@ export async function joinGlobalFirestoreMatchmaking(
         status: 'active',
         winner: null,
         reason: null,
+        whiteLastSeen: Date.now(),
+        blackLastSeen: Date.now(),
         updatedAt: Date.now(),
       };
 
@@ -874,6 +895,38 @@ export async function resignFirestoreOnlineMatch(matchId: string, resigningColor
     status: 'ended',
     winner,
     reason: 'Resignation',
+    updatedAt: Date.now(),
+  });
+}
+
+export async function updateFirestoreOnlineVoice(
+  matchId: string,
+  patch: Partial<
+    Pick<OnlineMatchDoc, 'voiceRequest' | 'voiceAcceptedBy' | 'voiceEndedAt' | 'voiceSignal'>
+  >
+) {
+  await updateDoc(doc(db, 'online_matches', matchId), {
+    ...patch,
+    updatedAt: Date.now(),
+  });
+}
+
+export async function sendFirestoreOnlineHeartbeat(matchId: string, color: 'w' | 'b') {
+  const field = color === 'w' ? 'whiteLastSeen' : 'blackLastSeen';
+  await updateDoc(doc(db, 'online_matches', matchId), {
+    [field]: Date.now(),
+  });
+}
+
+export async function finishFirestoreOnlineMatch(
+  matchId: string,
+  winner: 'w' | 'b' | 'draw',
+  reason: string
+) {
+  await updateDoc(doc(db, 'online_matches', matchId), {
+    status: 'ended',
+    winner,
+    reason,
     updatedAt: Date.now(),
   });
 }

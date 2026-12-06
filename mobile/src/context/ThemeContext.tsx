@@ -63,7 +63,6 @@ interface UiPreferences {
   soundEnabled: boolean;
   hapticsEnabled: boolean;
   evalBarEnabled: boolean;
-  roastVoiceEnabled: boolean;
   serverUrlOverride: string;
 }
 
@@ -75,7 +74,6 @@ const DEFAULT_PREFS: UiPreferences = {
   soundEnabled: true,
   hapticsEnabled: true,
   evalBarEnabled: false,
-  roastVoiceEnabled: true,
   serverUrlOverride: '',
 };
 

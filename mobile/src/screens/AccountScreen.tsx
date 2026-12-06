@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Image,
   Modal,
   Pressable,
   ScrollView,
@@ -18,7 +19,6 @@ import { checkServerHealth, resolveServerUrl } from '../services/apiService';
 import { updateUserProfileDetails } from '../services/firestoreService';
 import { BoardThemeId, PieceStyleId, TimeCategory } from '../types/chess';
 import { ChessPieceSvg } from '../components/ChessPieceSvg';
-import { stopRoastSpeech } from '../services/voiceCommentator';
 
 function pct(part: number, total: number): string {
   if (!total) return '0.0%';
@@ -39,7 +39,6 @@ export function AccountScreen() {
     soundEnabled,
     hapticsEnabled,
     evalBarEnabled,
-    roastVoiceEnabled,
     serverUrlOverride,
     updatePref,
   } = useTheme();
@@ -117,12 +116,27 @@ export function AccountScreen() {
         {/* Chess.com-style Public Profile Card */}
         <View style={[styles.profileCard, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}>
           <View style={styles.profileTopRow}>
-            <View style={[styles.avatar, { backgroundColor: `${palette.primary}22` }]}>
-              <Text style={{ fontSize: 26 }}>{userProfile?.avatarEmoji || '♟️'}</Text>
+            <View style={[styles.avatar, { backgroundColor: `${palette.primary}22`, overflow: 'hidden' }]}>
+              {userProfile?.photoURL ? (
+                <Image
+                  source={{ uri: userProfile.photoURL }}
+                  style={{ width: 56, height: 56, borderRadius: 28 }}
+                  resizeMode="cover"
+                />
+              ) : (
+                <Text style={{ fontSize: 26 }}>{userProfile?.avatarEmoji || '♟️'}</Text>
+              )}
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.name, { color: palette.text }]}>{userProfile?.username || 'Player'}</Text>
-              <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Text style={[styles.name, { color: palette.text }]} numberOfLines={1}>
+                  {userProfile?.username || 'Player'}
+                </Text>
+                {userProfile?.uid && !userProfile.uid.startsWith('guest_') && (
+                  <Ionicons name="checkmark-circle" size={16} color="#22C55E" />
+                )}
+              </View>
+              <Text style={{ color: palette.textMuted, fontSize: 12 }} numberOfLines={1}>
                 {userProfile?.country || '🇮🇳 India'} • {userProfile?.email}
               </Text>
               <View style={styles.tierRow}>
@@ -305,22 +319,6 @@ export function AccountScreen() {
           <View style={styles.switchRow}>
             <Text style={[styles.switchTitle, { color: palette.text }]}>Haptic Hit Feedback</Text>
             <Switch value={hapticsEnabled} onValueChange={(v) => updatePref('hapticsEnabled', v)} />
-          </View>
-
-          <View style={styles.switchRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.switchTitle, { color: palette.text }]}>Roast Voice Commentary</Text>
-              <Text style={{ color: palette.textMuted, fontSize: 11.5 }}>
-                Desi stream-style GM hype & live roast voice
-              </Text>
-            </View>
-            <Switch
-              value={roastVoiceEnabled}
-              onValueChange={(v) => {
-                updatePref('roastVoiceEnabled', v);
-                if (!v) stopRoastSpeech();
-              }}
-            />
           </View>
 
           <Text style={[styles.subHead, { color: palette.textMuted }]}>Piece Set</Text>

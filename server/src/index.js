@@ -24,7 +24,6 @@ const {
 } = require('./ollamaCoach');
 const { getArticles } = require('./articlesData');
 const { registerMatchmaking } = require('./matchmaking');
-const { synthesizeIndianSpeechBase64 } = require('./ttsService');
 const nativeFetch = globalThis.fetch ? globalThis.fetch.bind(globalThis) : null;
 
 async function fetchLiveChessHeadlines() {
@@ -373,18 +372,6 @@ app.post('/api/ask-coach', async (req, res) => {
     res.json(result);
   } catch (err) {
     res.status(500).json({ error: err.message || 'Coach failed' });
-  }
-});
-
-app.post('/api/tts', async (req, res) => {
-  try {
-    const { text, voice = 'hi-IN-MadhurNeural' } = req.body || {};
-    if (!text) return res.status(400).json({ error: 'text is required' });
-    const audioBase64 = await synthesizeIndianSpeechBase64(text, voice);
-    if (!audioBase64) return res.status(500).json({ error: 'TTS failed' });
-    res.json({ audioBase64, voice, mime: 'audio/mpeg' });
-  } catch (err) {
-    res.status(500).json({ error: err.message || 'TTS generation failed' });
   }
 });
 

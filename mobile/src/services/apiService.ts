@@ -3,6 +3,8 @@ import { io, Socket } from 'socket.io-client';
 import { AnalyzedMove, ChessArticle } from '../types/chess';
 import { analyzeMatchLocally, chooseLocalBotMove, FALLBACK_ARTICLES } from './localChessEngine';
 
+export const DEFAULT_CLOUD_SERVER_URL = 'https://crown-chess-server.onrender.com';
+
 export function resolveServerUrl(override?: string): string {
   if (override && override.trim().startsWith('http')) {
     return override.trim().replace(/\/+$/, '');
@@ -19,8 +21,13 @@ export function resolveServerUrl(override?: string): string {
   if (host && host !== 'localhost' && host !== '127.0.0.1') {
     return `http://${host}:4000`;
   }
-  // In standalone APK builds, Constants.expoConfig.hostUri is empty; default to PC LAN companion server
-  return 'http://192.168.1.4:4000';
+  // Production / standalone APK default: 24/7 Render Stockfish + Gemini Companion Server
+  return DEFAULT_CLOUD_SERVER_URL;
+}
+
+export function warmCloudServer(override?: string) {
+  const base = resolveServerUrl(override);
+  fetch(`${base}/api/health`).catch(() => {});
 }
 
 let socketInstance: Socket | null = null;
@@ -173,19 +180,51 @@ async function fetchLichessGrandmasterMove(
   return null;
 }
 
+async function fetchStockfishOnlineMove(
+  fen: string,
+  elo: number
+): Promise<{ uci: string; evalCp: number; source: 'stockfish' } | null> {
+  if (elo < 1350) return null;
+  const depth = elo >= 2500 ? 15 : elo >= 1900 ? 11 : 7;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3200);
+    const res = await fetch(
+      `https://stockfish.online/api/s/v2.php?fen=${encodeURIComponent(fen)}&depth=${depth}`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const bestRaw = String(data?.bestmove || '');
+    const m = bestRaw.match(/bestmove\s+([a-h][1-8][a-h][1-8][qrbn]?)/i);
+    if (!m || !m[1]) return null;
+    const evalCp =
+      typeof data?.evaluation === 'number'
+        ? Math.round(data.evaluation * 100)
+        : typeof data?.mate === 'number'
+        ? data.mate > 0 ? 10000 : -10000
+        : 0;
+    return { uci: m[1], evalCp, source: 'stockfish' };
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchBotMove(
   fen: string,
   elo: number,
   overrideUrl?: string
 ): Promise<{ uci: string; evalCp: number; source: 'stockfish' | 'lichess-cloud' | 'on-device' } | null> {
   const base = resolveServerUrl(overrideUrl);
-  // Skip slow network wait for 90s if companion server recently timed out (e.g. PC is off)
+  const botTimeout = elo >= 1800 ? 5500 : 2500;
+  // Skip slow network wait for 90s if companion server recently timed out
   if (!isServerCoolingDown()) {
     try {
       const data = await postJson<{ uci: string; evalCp: number }>(
         `${base}/api/bot-move`,
         { fen, elo },
-        1800
+        botTimeout
       );
       if (data?.uci) {
         return { uci: data.uci, evalCp: data.evalCp ?? 0, source: 'stockfish' };
@@ -195,7 +234,10 @@ export async function fetchBotMove(
     }
   }
 
-  // On 4G/5G without companion PC server, pull real Stockfish depth-65 & GM Masters moves via HTTPS!
+  // Real Stockfish Depth-15 & Lichess Cloud Depth-65 fallback over 4G/5G (even if Render is waking up!)
+  const sfOnline = await fetchStockfishOnlineMove(fen, elo);
+  if (sfOnline) return sfOnline;
+
   const cloudGm = await fetchLichessGrandmasterMove(fen, elo);
   if (cloudGm) return cloudGm;
 

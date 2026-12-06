@@ -128,9 +128,12 @@ export function GameOverCelebrationModal({
   }));
 
   const isStalemate = reason.toLowerCase().includes('stalemate');
+  const isAborted = reason.toLowerCase().includes('abort');
   const headline =
     result === 'win'
       ? 'VICTORY!'
+      : isAborted
+      ? 'MATCH ABORTED'
       : isStalemate
       ? 'STALEMATE • DRAW'
       : result === 'draw'
@@ -140,6 +143,8 @@ export function GameOverCelebrationModal({
   const subtitle =
     result === 'win'
       ? `You won via ${reason}`
+      : isAborted
+      ? `Unrated (${reason})`
       : isStalemate
       ? 'Draw by Stalemate — No legal moves remaining!'
       : result === 'draw'
@@ -154,7 +159,15 @@ export function GameOverCelebrationModal({
       : ['#450A0A', '#DC2626'];
 
   const iconName =
-    result === 'win' ? 'trophy' : isStalemate ? 'git-compare-outline' : result === 'draw' ? 'ribbon' : 'skull-outline';
+    result === 'win'
+      ? 'trophy'
+      : isAborted
+      ? 'alert-circle-outline'
+      : isStalemate
+      ? 'git-compare-outline'
+      : result === 'draw'
+      ? 'ribbon'
+      : 'skull-outline';
   const iconColor = result === 'win' ? '#FDE047' : result === 'draw' ? '#FDE68A' : '#FCA5A5';
 
   const myAcc = savedMatch

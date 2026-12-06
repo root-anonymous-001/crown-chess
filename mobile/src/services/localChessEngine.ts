@@ -141,6 +141,43 @@ export function evaluateStaticCp(chess: Chess): number {
   if (whiteBishops >= 2) score += 32;
   if (blackBishops >= 2) score -= 32;
 
+  // Back-rank mate vulnerability check (stops cheap 18. Re8# back-rank blunders!)
+  let whiteRooksQueens = 0;
+  let blackRooksQueens = 0;
+  let wKingPos: { r: number; c: number } | null = null;
+  let bKingPos: { r: number; c: number } | null = null;
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const sq = board[r][c];
+      if (!sq) continue;
+      if (sq.type === 'r' || sq.type === 'q') {
+        if (sq.color === 'w') whiteRooksQueens++;
+        else blackRooksQueens++;
+      } else if (sq.type === 'k') {
+        if (sq.color === 'w') wKingPos = { r, c };
+        else bKingPos = { r, c };
+      }
+    }
+  }
+  if (wKingPos && wKingPos.r === 7 && blackRooksQueens > 0) {
+    const blocked = [-1, 0, 1].every((dc) => {
+      const nc = wKingPos!.c + dc;
+      if (nc < 0 || nc > 7) return true;
+      const p = board[6][nc];
+      return Boolean(p && p.color === 'w' && p.type === 'p');
+    });
+    if (blocked) score -= 115;
+  }
+  if (bKingPos && bKingPos.r === 0 && whiteRooksQueens > 0) {
+    const blocked = [-1, 0, 1].every((dc) => {
+      const nc = bKingPos!.c + dc;
+      if (nc < 0 || nc > 7) return true;
+      const p = board[1][nc];
+      return Boolean(p && p.color === 'b' && p.type === 'p');
+    });
+    if (blocked) score += 115;
+  }
+
   return score;
 }
 
@@ -447,17 +484,18 @@ function analyzeSinglePly(chess: Chess, san: string, i: number): AnalyzedMove | 
     ? turn === 'w'
       ? 10000
       : -10000
-    : alphaBeta(chess, 1, -Infinity, Infinity, chess.turn() === 'w', Date.now() + 18, true);
+    : alphaBeta(chess, 1, -Infinity, Infinity, chess.turn() === 'w', Date.now() + 55, true);
   const cpLoss = isMateDelivered ? 0 : Math.max(0, (bestScore - evalAfter) * sign);
   const acc = isMateDelivered ? 100 : Math.max(12, Math.min(100, 100 * Math.exp(-0.0032 * cpLoss)));
 
-  // Opponent's strongest immediate reply & threat plan
+  // Opponent's strongest immediate reply & threat plan (using quiescence so captures aren't misread!)
   const oppMoves = orderMoves(chess.moves({ verbose: true }));
   let oppReply: Move | null = null;
   let oppBestVal = oppTurn === 'w' ? -Infinity : Infinity;
+  const replyDeadline = Date.now() + 35;
   for (const reply of oppMoves.slice(0, 8)) {
     chess.move(reply);
-    const v = evaluateStaticCp(chess);
+    const v = quiescence(chess, -Infinity, Infinity, chess.turn() === 'w', replyDeadline, 2);
     chess.undo();
     if ((oppTurn === 'w' && v > oppBestVal) || (oppTurn === 'b' && v < oppBestVal)) {
       oppBestVal = v;
