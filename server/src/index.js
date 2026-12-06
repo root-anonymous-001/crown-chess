@@ -377,12 +377,89 @@ app.post('/api/analyze-match', async (req, res) => {
 
 app.post('/api/ask-coach', async (req, res) => {
   try {
-    const { fen, question, bestSan, evalDisplay, motifs } = req.body || {};
+    const { fen, fenBefore, playedSan, question, bestSan, evalDisplay, motifs } = req.body || {};
     if (!fen || !question) {
       return res.status(400).json({ error: 'fen and question are required' });
     }
-    const result = await askCoachQuestion({ fen, question, bestSan, evalDisplay, motifs });
-    res.json(result);
+
+    const activeFen = fenBefore || fen;
+    const activeChess = new Chess(activeFen);
+    const activeTurn = activeChess.turn();
+    const sfActive = await stockfishWorker.evaluate(activeFen, { depth: 12, multiPv: 2 });
+
+    // Derive true Stockfish best move SAN + continuation
+    let verifiedBestSan = sfActive.bestUci || bestSan || null;
+    let verifiedBestPurpose = '';
+    if (sfActive.bestUci) {
+      try {
+        const tmp = new Chess(activeFen);
+        const m = tmp.move({
+          from: sfActive.bestUci.slice(0, 2),
+          to: sfActive.bestUci.slice(2, 4),
+          promotion: sfActive.bestUci[4] || undefined,
+        });
+        if (m) {
+          verifiedBestSan = m.san;
+          verifiedBestPurpose = `${m.san} (${m.captured ? `captures on ${m.to}` : `improves piece to ${m.to}`})`;
+        }
+      } catch {}
+    }
+
+    const verifiedEval = formatEvalDisplay(sfActive.evalCp, sfActive.mateIn);
+
+    // Inspect any specific moves mentioned in the user's question (e.g. Qxh2, Rxh2, Bg6)
+    const mentionedMoves = [];
+    const tokens = String(question).match(/\b([KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?|O-O-O|O-O)\b/g) || [];
+    for (const rawTok of tokens.slice(0, 3)) {
+      for (const tryFen of [activeFen, fen]) {
+        try {
+          const testC = new Chess(tryFen);
+          const mv = testC.move(rawTok);
+          if (mv) {
+            const afterSf = await stockfishWorker.evaluate(testC.fen(), { depth: 10, multiPv: 1 });
+            let refutationSan = afterSf.bestUci || '';
+            if (afterSf.bestUci) {
+              try {
+                const rC = new Chess(testC.fen());
+                const rm = rC.move({
+                  from: afterSf.bestUci.slice(0, 2),
+                  to: afterSf.bestUci.slice(2, 4),
+                  promotion: afterSf.bestUci[4] || undefined,
+                });
+                if (rm) refutationSan = rm.san;
+              } catch {}
+            }
+            const swing = (afterSf.evalCp - sfActive.evalCp) * (testC.turn() === 'w' ? -1 : 1);
+            mentionedMoves.push({
+              san: mv.san,
+              evalAfterDisplay: formatEvalDisplay(afterSf.evalCp, afterSf.mateIn),
+              refutationSan,
+              isBlunder: swing < -140,
+              swingCp: swing,
+            });
+            break;
+          }
+        } catch {}
+      }
+    }
+
+    const result = await askCoachQuestion({
+      fen,
+      fenBefore: activeFen,
+      playedSan,
+      turnColor: activeTurn,
+      question,
+      bestSan: verifiedBestSan,
+      bestPurpose: verifiedBestPurpose,
+      evalDisplay: verifiedEval || evalDisplay,
+      motifs,
+      mentionedMoves,
+    });
+    res.json({
+      ...result,
+      verifiedBestSan,
+      verifiedEval,
+    });
   } catch (err) {
     res.status(500).json({ error: err.message || 'Coach failed' });
   }

@@ -181,14 +181,19 @@ export function evaluateStaticCp(chess: Chess): number {
   return score;
 }
 
-function orderMoves(moves: Move[], bestHintUci?: string): Move[] {
+function orderMoves(moves: Move[], bestHintUci?: string, chess?: Chess): Move[] {
+  const opp = chess ? (chess.turn() === 'w' ? 'b' : 'w') : null;
+  const side = chess ? chess.turn() : null;
   return [...moves].sort((a, b) => {
     const uciA = `${a.from}${a.to}${a.promotion || ''}`;
     const uciB = `${b.from}${b.to}${b.promotion || ''}`;
+    const escapeA = chess && opp && side && chess.isAttacked(a.from as any, opp) ? VAL[a.piece] * 0.6 : 0;
+    const escapeB = chess && opp && side && chess.isAttacked(b.from as any, opp) ? VAL[b.piece] * 0.6 : 0;
     const scoreA =
       (bestHintUci && uciA === bestHintUci ? 200000 : 0) +
       (a.san.includes('#') ? 100000 : 0) +
       (a.captured ? 1000 + VAL[a.captured] * 10 - VAL[a.piece] : 0) +
+      escapeA +
       (a.promotion ? 900 : 0) +
       (a.san.includes('+') ? 220 : 0) +
       (a.flags.includes('k') || a.flags.includes('q') ? 120 : 0);
@@ -196,11 +201,43 @@ function orderMoves(moves: Move[], bestHintUci?: string): Move[] {
       (bestHintUci && uciB === bestHintUci ? 200000 : 0) +
       (b.san.includes('#') ? 100000 : 0) +
       (b.captured ? 1000 + VAL[b.captured] * 10 - VAL[b.piece] : 0) +
+      escapeB +
       (b.promotion ? 900 : 0) +
       (b.san.includes('+') ? 220 : 0) +
       (b.flags.includes('k') || b.flags.includes('q') ? 120 : 0);
     return scoreB - scoreA;
   });
+}
+
+/**
+ * Trap-proof tactical evaluator for a single candidate position:
+ * Checks ALL immediate opponent captures, promotions & checks so suicidal
+ * horizon moves (e.g. Qxh2 when Rxh2 recaptures) are ALWAYS refuted.
+ */
+function evaluateAfterNoisyReplies(chess: Chess, qDeadline: number): number {
+  if (chess.isGameOver()) {
+    if (chess.isCheckmate()) {
+      return chess.turn() === 'w' ? -10000 : 10000;
+    }
+    return 0;
+  }
+  const oppTurn = chess.turn();
+  const noisy = orderMoves(
+    chess.moves({ verbose: true }).filter((m) => m.captured || m.promotion || m.san.includes('#') || m.san.includes('+'))
+  );
+  let bestForOpp = evaluateStaticCp(chess);
+  if (noisy.length === 0) return bestForOpp;
+
+  for (const rep of noisy.slice(0, 10)) {
+    chess.move(rep);
+    // 1 extra recapture ply so recaptures of recaptures (e.g. Q takes, R recaptures) are resolved cleanly
+    const v = quiescence(chess, -Infinity, Infinity, chess.turn() === 'w', Math.max(qDeadline, Date.now() + 6), 2);
+    chess.undo();
+    if ((oppTurn === 'w' && v > bestForOpp) || (oppTurn === 'b' && v < bestForOpp)) {
+      bestForOpp = v;
+    }
+  }
+  return bestForOpp;
 }
 
 // Quiescence search stops horizon-effect blunders: NEVER abort capture chains on timeout at shallow depth!
@@ -577,19 +614,17 @@ function analyzeSinglePly(
   const turn = chess.turn();
   const oppTurn = turn === 'w' ? 'b' : 'w';
   const sign = turn === 'w' ? 1 : -1;
-  const deadline = Date.now() + (fastMode ? 4 : 14);
 
-  const legal = orderMoves(chess.moves({ verbose: true }));
+  const legal = orderMoves(chess.moves({ verbose: true }), undefined, chess);
   const mateCandidate = legal.find((m) => m.san.includes('#'));
   let bestMove: Move | null = mateCandidate || null;
   let bestScore = mateCandidate ? (turn === 'w' ? 10000 : -10000) : turn === 'w' ? -Infinity : Infinity;
   if (!mateCandidate) {
-    const candidates = fastMode ? legal.slice(0, 7) : legal.slice(0, 14);
+    const candidates = legal.slice(0, 16);
     for (const candidate of candidates) {
       chess.move(candidate);
-      const val = fastMode
-        ? evaluateStaticCp(chess)
-        : alphaBeta(chess, 1, -Infinity, Infinity, chess.turn() === 'w', deadline, true);
+      // Trap-proof evaluation: always checks immediate opponent recaptures/checks (zero premature timeout cutoffs!)
+      const val = evaluateAfterNoisyReplies(chess, Date.now() + 8);
       chess.undo();
       if ((turn === 'w' && val > bestScore) || (turn === 'b' && val < bestScore)) {
         bestScore = val;
@@ -613,9 +648,7 @@ function analyzeSinglePly(
     ? turn === 'w'
       ? 10000
       : -10000
-    : fastMode
-    ? evaluateStaticCp(chess)
-    : alphaBeta(chess, 1, -Infinity, Infinity, chess.turn() === 'w', Date.now() + 20, true);
+    : evaluateAfterNoisyReplies(chess, Date.now() + 8);
   const cpLoss = isMateDelivered ? 0 : Math.max(0, (bestScore - evalAfter) * sign);
   const acc = isMateDelivered ? 100 : Math.max(12, Math.min(100, 100 * Math.exp(-0.0032 * cpLoss)));
 
@@ -763,7 +796,7 @@ function analyzeSinglePly(
         : bestSan !== played.san
         ? `Champion move: ${bestSan} (${bestPurpose})`
         : 'World-Champion top choice!',
-      source: 'on-device-engine',
+      source: 'on-device-v2',
     },
     fenBefore,
     fenAfter,

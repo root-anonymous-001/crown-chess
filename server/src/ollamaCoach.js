@@ -143,12 +143,39 @@ Return strict JSON with keys:
 /**
  * Interactive Q&A coach for any position in the Analysis tab.
  */
-async function askCoachQuestion({ fen, question, bestSan, evalDisplay, motifs }) {
-  const prompt = `You are a hilarious, witty Indian Chess Streamer & Grandmaster Coach (Samay Raina style banter, natural crisp Hinglish, zero extreme profanity).
-Keep it under 70 words, practical and tactically sharp.
-FEN: ${fen}
-Engine Best Move: ${bestSan || 'N/A'} (Eval: ${evalDisplay || '0.0'})
-Key Motifs: ${(motifs || []).join(', ') || 'None'}
+async function askCoachQuestion({
+  fen,
+  fenBefore,
+  playedSan,
+  turnColor = 'w',
+  question,
+  bestSan,
+  bestPurpose,
+  evalDisplay,
+  motifs,
+  mentionedMoves = [],
+}) {
+  const moveRefutationFacts = mentionedMoves.length
+    ? mentionedMoves
+        .map(
+          (m) =>
+            `${m.san} -> after move eval ${m.evalAfterDisplay}, opponent strongest reply ${m.refutationSan || 'none'}${
+              m.isBlunder ? ' (BLUNDER! Loses heavily)' : ''
+            }`
+        )
+        .join('; ')
+    : 'None';
+
+  const cleanMotifs = Array.isArray(motifs) ? motifs.filter(Boolean) : [];
+  const prompt = `You are a sharp World-Champion Chess Coach (Magnus Carlsen + Mikhail Tal + D Gukesh wisdom in crisp, natural Hinglish).
+ALWAYS trust ONLY Stockfish 16 NNUE verified facts below. If the player points out a trap like "Rxh2 captures my Queen", directly validate their insight honestly!
+Keep under 80 words.
+Position FEN: ${fenBefore || fen}
+Side to Move: ${turnColor === 'w' ? 'White' : 'Black'}
+Move Played in Game: ${playedSan || 'N/A'}
+Stockfish 16 True Best Move: ${bestPurpose || bestSan || 'N/A'} (Eval: ${evalDisplay || '0.0'})
+Specific Move(s) Tested From Question: ${moveRefutationFacts}
+Key Motifs: ${cleanMotifs.join(', ') || 'King safety, piece activity & defended squares'}
 Player Question: ${question}`;
 
   if (GEMINI_API_KEY) {
@@ -169,14 +196,14 @@ Player Question: ${question}`;
         const gData = await res.json();
         const gAnswer = (gData?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
         if (gAnswer) {
-          return { answer: gAnswer, source: 'gemini:2.5-flash' };
+          return { answer: gAnswer, source: 'gemini:2.5-flash+stockfish' };
         }
       }
     } catch {}
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 18000);
+  const timer = setTimeout(() => controller.abort(), 12000);
   try {
     const res = await (nativeFetch || fetch)(`${OLLAMA_URL}/api/generate`, {
       method: 'POST',
@@ -194,15 +221,31 @@ Player Question: ${question}`;
     const data = await res.json();
     const answer = (data.response || '').trim();
     if (answer) {
-      return { answer, source: `ollama:${OLLAMA_MODEL}` };
+      return { answer, source: `ollama:${OLLAMA_MODEL}+stockfish` };
     }
   } catch {
     clearTimeout(timer);
   }
 
+  const blunderAlert = mentionedMoves.find((m) => m.isBlunder);
+  if (blunderAlert) {
+    return {
+      answer: `Bilkul sahi pakda boss! Agar ${blunderAlert.san} khelte toh opponent turant ${blunderAlert.refutationSan || 'strong counter'} maar kar game palat deta (eval ${blunderAlert.evalAfterDisplay}). Stockfish 16 ke hisaab se yahan asli GM chaal ${bestSan || 'safe positional move'} hai (${evalDisplay || '0.0'})!`,
+      source: 'stockfish-16-coach',
+    };
+  }
+
+  if (mentionedMoves.length > 0) {
+    const first = mentionedMoves[0];
+    return {
+      answer: `${first.san} ke baad Stockfish eval ${first.evalAfterDisplay} banta hai (opponent ka sharpest reply: ${first.refutationSan || 'consolidation'}). Yahan sabse accurate Stockfish GM choice ${bestSan || 'center control'} hai (${evalDisplay || '0.0'}) — ${cleanMotifs.join(', ') || 'piece safety aur tactics pe dhyaan rakho'}.`,
+      source: 'stockfish-16-coach',
+    };
+  }
+
   return {
-    answer: `Position eval ${evalDisplay || 'barabar'} hai boss. Yaha sabse tagda move ${bestSan || 'center control aur piece development'} hai. Dhyaan rakhna: ${(motifs || ['piece coordination aur Raja ki safety']).join(', ')}.`,
-    source: 'engine-coach-fallback',
+    answer: `Stockfish 16 ke hisaab se position eval ${evalDisplay || '0.0'} hai aur yahan asli best move ${bestSan || 'center control & defense'} hai. Dhyaan rakhna: ${cleanMotifs.join(', ') || 'Raja ki safety aur undefended pieces check karte raho'}.`,
+    source: 'stockfish-16-coach',
   };
 }
 

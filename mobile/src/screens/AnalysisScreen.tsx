@@ -41,6 +41,16 @@ export function AnalysisScreen() {
       cached.length > 0 &&
       (targetLen === 0 || cached.length >= targetLen) &&
       cached.some((m) => Boolean(m.explanation?.whyPlayed) && Boolean(m.explanation?.whatItDoes));
+    const hasVerifiedEngine =
+      Array.isArray(cached) &&
+      cached.some(
+        (m) =>
+          m.explanation?.source?.includes('gemini') ||
+          m.explanation?.source?.includes('ollama') ||
+          m.explanation?.source?.includes('cloud-gm') ||
+          m.explanation?.source?.includes('on-device-v2') ||
+          m.explanation?.source === 'engine-tactical'
+      );
 
     if (hasCompleteCache && cached) {
       return {
@@ -49,8 +59,10 @@ export function AnalysisScreen() {
         moves: cached,
         engineSource: cached.some((m) => m.explanation?.source?.includes('gemini') || m.explanation?.source?.includes('ollama'))
           ? 'stockfish+gemini'
-          : 'cached-gm',
-        needsLocalRefine: false,
+          : hasVerifiedEngine
+          ? 'cached-gm'
+          : 'refreshing-gm',
+        needsLocalRefine: !hasVerifiedEngine,
       };
     }
 
@@ -223,6 +235,8 @@ export function AnalysisScreen() {
       const res = await askCoach(
         {
           fen: currentFen,
+          fenBefore: currentMove?.fenBefore,
+          playedSan: currentMove?.san,
           question: coachQuestion.trim(),
           bestSan: currentMove?.bestSan,
           evalDisplay: currentMove?.evalDisplay,

@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import { Chess } from 'chess.js';
 import { io, Socket } from 'socket.io-client';
 import { AnalyzedMove, ChessArticle } from '../types/chess';
 import { analyzeMatchLocally, chooseLocalBotMove, FALLBACK_ARTICLES } from './localChessEngine';
@@ -352,20 +353,92 @@ export async function analyzeFullMatch(
 }
 
 export async function askCoach(
-  payload: { fen: string; question: string; bestSan?: string | null; evalDisplay?: string; motifs?: string[] },
+  payload: {
+    fen: string;
+    fenBefore?: string;
+    playedSan?: string;
+    question: string;
+    bestSan?: string | null;
+    evalDisplay?: string;
+    motifs?: string[];
+  },
   overrideUrl?: string
-): Promise<{ answer: string; source: string }> {
-  const online = await ensureServerReachableQuick(overrideUrl);
-  if (online) {
-    const base = resolveServerUrl(overrideUrl);
+): Promise<{ answer: string; source: string; verifiedBestSan?: string | null; verifiedEval?: string }> {
+  resetServerCooldown();
+  const base = resolveServerUrl(overrideUrl);
+  try {
+    return await postJson<{
+      answer: string;
+      source: string;
+      verifiedBestSan?: string | null;
+      verifiedEval?: string;
+    }>(`${base}/api/ask-coach`, payload, 18000);
+  } catch {
+    lastServerFailAt = Date.now();
+  }
+
+  // Offline / Cloud fallback: verify via Stockfish.online + local 3-ply minimax & test any move user asked about!
+  const checkFen = payload.fenBefore || payload.fen;
+  let realBestSan = payload.bestSan || 'center control';
+  let realEval = payload.evalDisplay || '0.0';
+
+  const sf = await fetchStockfishOnlineMove(checkFen, 2400);
+  if (sf?.uci) {
     try {
-      return await postJson<{ answer: string; source: string }>(`${base}/api/ask-coach`, payload, 12000);
-    } catch {
-      lastServerFailAt = Date.now();
+      const c = new Chess(checkFen);
+      const bm = c.move({ from: sf.uci.slice(0, 2), to: sf.uci.slice(2, 4), promotion: sf.uci[4] || undefined });
+      if (bm) realBestSan = bm.san;
+      realEval = `${sf.evalCp >= 0 ? '+' : ''}${(sf.evalCp / 100).toFixed(1)}`;
+    } catch {}
+  } else {
+    const localBest = chooseLocalBotMove(checkFen, 2200);
+    if (localBest?.uci) {
+      try {
+        const c = new Chess(checkFen);
+        const bm = c.move({
+          from: localBest.uci.slice(0, 2),
+          to: localBest.uci.slice(2, 4),
+          promotion: localBest.uci[4] || undefined,
+        });
+        if (bm) realBestSan = bm.san;
+        realEval = `${localBest.evalCp >= 0 ? '+' : ''}${(localBest.evalCp / 100).toFixed(1)}`;
+      } catch {}
     }
   }
+
+  // Check if user mentioned a move like Qxh2 / Rxh2 in their question
+  const tokens = String(payload.question).match(/\b([KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?|O-O-O|O-O)\b/g) || [];
+  for (const tok of tokens.slice(0, 2)) {
+    for (const f of [checkFen, payload.fen]) {
+      try {
+        const c = new Chess(f);
+        const mv = c.move(tok);
+        if (mv) {
+          const reply = chooseLocalBotMove(c.fen(), 2200);
+          let replySan = '';
+          if (reply?.uci) {
+            const rc = new Chess(c.fen());
+            const rm = rc.move({ from: reply.uci.slice(0, 2), to: reply.uci.slice(2, 4), promotion: reply.uci[4] || undefined });
+            if (rm) replySan = rm.san;
+          }
+          return {
+            answer: `${mv.san} ke baad opponent ke paas ${replySan || 'tez counter'} ka jabardast jawab aa jata hai! Yahan Engine verified best move ${realBestSan} hai (Eval: ${realEval}).`,
+            source: sf ? 'cloud-stockfish-coach' : 'local-minimax-coach',
+            verifiedBestSan: realBestSan,
+            verifiedEval: realEval,
+          };
+        }
+      } catch {}
+    }
+  }
+
+  const cleanMotifs = (payload.motifs || []).filter(Boolean);
   return {
-    answer: `Bhai yaha ${payload.bestSan || 'center control'} par focus rakho (Eval: ${payload.evalDisplay || '0.0'}). Dhyaan dena: ${(payload.motifs || ['Raja ki safety aur undefended pieces']).join(', ')}.`,
-    source: 'on-device-coach',
+    answer: `Eval ${realEval} par yahan engine verified best move ${realBestSan} hai! Dhyaan rakhna: ${
+      cleanMotifs.join(', ') || 'Raja ki safety aur undefended pieces check karte raho'
+    }.`,
+    source: sf ? 'cloud-stockfish-coach' : 'local-minimax-coach',
+    verifiedBestSan: realBestSan,
+    verifiedEval: realEval,
   };
 }
