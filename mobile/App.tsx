@@ -14,6 +14,7 @@ import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { OnboardingSkillScreen } from './src/screens/OnboardingSkillScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
+import { TrainingScreen } from './src/screens/TrainingScreen';
 import { RecentMatchesScreen } from './src/screens/RecentMatchesScreen';
 import { NotificationsScreen } from './src/screens/NotificationsScreen';
 import { ChatScreen } from './src/screens/ChatScreen';
@@ -42,10 +43,12 @@ function MainTabs() {
         },
         tabBarActiveTintColor: palette.primary,
         tabBarInactiveTintColor: palette.textMuted,
-        tabBarLabelStyle: { fontSize: 10.5, fontWeight: '700' },
+        tabBarLabelStyle: { fontSize: 9.5, fontWeight: '800' },
+        tabBarItemStyle: { paddingHorizontal: 2 },
         tabBarIcon: ({ color, size, focused }) => {
           let iconName: any = 'home';
           if (route.name === 'HomeTab') iconName = focused ? 'home' : 'home-outline';
+          if (route.name === 'TrainingTab') iconName = focused ? 'school' : 'school-outline';
           if (route.name === 'MatchesTab') iconName = focused ? 'analytics' : 'analytics-outline';
           if (route.name === 'RequestsTab') iconName = focused ? 'notifications' : 'notifications-outline';
           if (route.name === 'ChatTab') iconName = focused ? 'chatbubbles' : 'chatbubbles-outline';
@@ -55,6 +58,7 @@ function MainTabs() {
       })}
     >
       <Tab.Screen name="HomeTab" component={HomeScreen} options={{ title: 'Home' }} />
+      <Tab.Screen name="TrainingTab" component={TrainingScreen} options={{ title: 'Training' }} />
       <Tab.Screen name="MatchesTab" component={RecentMatchesScreen} options={{ title: 'Matches' }} />
       <Tab.Screen name="RequestsTab" component={NotificationsScreen} options={{ title: 'Requests' }} />
       <Tab.Screen name="ChatTab" component={ChatScreen} options={{ title: 'Chat' }} />

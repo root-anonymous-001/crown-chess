@@ -74,7 +74,7 @@ export function AnalysisScreen() {
   useEffect(() => {
     if (!initialCached.needsLocalCompute || !match?.movesSan?.length) return;
     let cancelled = false;
-    analyzeMatchLocallyAsync(match.movesSan).then((res) => {
+    analyzeMatchLocallyAsync(match.movesSan, match.playerColor || 'w').then((res) => {
       if (cancelled) return;
       setMoves(res.moves);
       setWhiteAcc(res.whiteAccuracy);
@@ -127,7 +127,12 @@ export function AnalysisScreen() {
     if (!match?.movesSan?.length || analyzingServer) return;
     setAnalyzingServer(true);
     try {
-      const result = await analyzeFullMatch(match.movesSan, serverUrlOverride);
+      const result = await analyzeFullMatch(
+        match.movesSan,
+        serverUrlOverride,
+        match.playerColor || 'w',
+        match.opponentName || 'Opponent'
+      );
       setMoves(result.moves);
       setWhiteAcc(result.whiteAccuracy);
       setBlackAcc(result.blackAccuracy);

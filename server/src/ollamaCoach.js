@@ -101,20 +101,28 @@ async function explainMoveWithOllama({
   oppPlan,
   bestPvLine,
   fallback,
+  isUserMove = true,
+  playerColor = 'w',
+  opponentName = 'Opponent',
 }) {
-  const prompt = `You are a hilarious, witty Indian Chess Streamer & Grandmaster Coach (Samay Raina style banter, energetic Hinglish, playful roasting on blunders, massive hype on brilliant moves — keep it clean without extreme profanity).
-Explain THIS exact move using ONLY the verified engine facts. Never give generic filler!
+  const moverPerspective = isUserMove
+    ? `THIS MOVE WAS PLAYED BY THE USER (playing ${playerColor === 'w' ? 'White' : 'Black'}). Praise great/brilliant ideas with Mikhail Tal/Carlsen/Gukesh insight, or honestly alert/roast mistakes.`
+    : `THIS MOVE WAS PLAYED BY THE OPPONENT (${opponentName}, NOT the user!). Speak ONLY in the user's favor (${playerColor === 'w' ? 'White' : 'Black'}): if opponent checkmated or crushed the user, NEVER congratulate the user—instead explain where defense failed; if opponent blundered, tell the user how to punish it!`;
+
+  const prompt = `You are a World-Champion Chess Analysis Panel combining Mikhail Tal (attacking intuition), Magnus Carlsen (prophylaxis & endgame control), and D Gukesh (razor-sharp tactical calculation), speaking in crisp, engaging Hinglish.
+${moverPerspective}
+Explain THIS exact move using ONLY verified Stockfish facts. Never give generic filler!
 Position FEN: ${fenBefore}
 Move Played: ${playedSan} (${classification})
 Engine Best Move: ${bestSan || playedSan}
 Best Continuation Line (UCI): ${(bestPvLine || []).join(' ') || 'N/A'}
-Opponent Immediate Threat / Plan: ${oppPlan || 'Consolidate position'}
+Tactical Plan / Threat: ${oppPlan || 'Consolidate position'}
 Evaluation After Move: ${evalDisplay}
 Verified Motifs: ${motifs.join(', ') || 'Positional balance'}
 
 Return strict JSON with keys:
-"whyPlayed" (1-2 punchy Desi streamer Hinglish sentences on the exact idea/threat of ${playedSan}),
-"whatItDoes" (1-2 funny yet sharp GM Hinglish sentences roasting if Mistake/Blunder or hyping if Brilliant/Best, explaining opponent's exact next plan and what ${bestSan || playedSan} achieves).`;
+"whyPlayed" (1-2 crisp Hinglish sentences explaining the concrete positional/tactical reason behind ${playedSan}),
+"whatItDoes" (1-2 deep World-Champion Hinglish sentences strictly respecting who played the move—alerting the user to danger/defenses or showing how to convert/improve with ${bestSan || playedSan}).`;
 
   const geminiParsed = await generateGeminiJSON(prompt, 9000);
   const parsed = geminiParsed || (await generateOllamaJSON(prompt, 18000));

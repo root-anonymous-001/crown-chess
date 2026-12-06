@@ -234,69 +234,86 @@ function buildDeterministicExplanation({
   bestMoveUci,
   fenBefore,
   oppReplyUci,
+  isUserMove = true,
+  opponentName = 'Opponent',
 }) {
   const { san, movedPiece, capturedPiece, givesCheckmate, givesCheck, isCastle, oppTargets, ownTargets, motifs } = context;
 
   const whyParts = [];
   if (givesCheckmate) {
-    whyParts.push(`${san} ne seedha CHECKMATE thok diya—khel khatam!`);
+    whyParts.push(
+      isUserMove
+        ? `${san} ne seedha CHECKMATE thok diya—khel khatam!`
+        : `${opponentName} ne ${san} se CHECKMATE kar diya—tumhara Raja trap ho gaya!`
+    );
   } else if (isCastle) {
-    whyParts.push(`${san} se Raja safe ho gaya aur Rook bhi game me activate ho gaya.`);
+    whyParts.push(`${isUserMove ? 'Tune' : `${opponentName} ne`} ${san} se Raja safe kiya aur Rook activate kiya.`);
   } else if (capturedPiece) {
-    whyParts.push(`${san} ne ${context.to} par rakha ${capturedPiece} kaat liya${givesCheck ? ' aur check bhi diya' : ''}.`);
+    whyParts.push(`${isUserMove ? 'Tune' : `${opponentName} ne`} ${san} se ${context.to} par rakha ${capturedPiece} kaat liya${givesCheck ? ' + check!' : '.'}`);
   } else {
-    whyParts.push(`${san} ne ${movedPiece} ko ${context.to} par bheja${givesCheck ? ', jisse opponent ko check bachana padega' : ''}.`);
+    whyParts.push(`${isUserMove ? 'Tune' : `${opponentName} ne`} ${san} se ${movedPiece} ko ${context.to} par bheja${givesCheck ? ' (Raja pe seedha check!)' : '.'}`);
   }
 
   if (oppTargets.length >= 2) {
-    whyParts.push(`Ek saath double attack: ${oppTargets.map((t) => `${t.piece} (${t.square})`).join(' aur ')} dono khatre me hain!`);
+    whyParts.push(`Ek saath double attack: ${oppTargets.map((t) => `${t.piece} (${t.square})`).join(' aur ')} khatre me!`);
   } else if (oppTargets.length === 1) {
     whyParts.push(`${oppTargets[0].square} par bina support ke ${oppTargets[0].piece} par seedha dabav ban gaya.`);
-  } else if (motifs.includes('Central Control')) {
-    whyParts.push(`${context.to} par baith kar board ke center par kabza kiya.`);
   }
 
   const oppReplyInfo = describeUciMoveInHinglish(context.fenAfter, oppReplyUci);
   const bestInfo = describeUciMoveInHinglish(fenBefore, bestMoveUci);
 
   const oppPlanText = oppReplyInfo
-    ? `Opponent ab ${oppReplyInfo.summary} khelne ka plan kar raha hai.`
+    ? isUserMove
+      ? `Opponent ab ${oppReplyInfo.summary} khelne ka plan kar raha hai.`
+      : `Tumhare liye agla best plan: ${oppReplyInfo.summary}.`
     : '';
 
   let verdict = '';
-  if (classification === 'Brilliant') {
-    verdict = `Arre bhai kya crazy chaal chali hai!! Risk lekar bhi ${san} ne poora board hila diya (${evalAfterDisplay})! ${oppPlanText}`;
+  if (!isUserMove) {
+    if (givesCheckmate) {
+      verdict = `Defense toot gayi! ${opponentName} ne yahan mate deliver kar diya. Agli baar king safety aur back-rank threats pehle scan karo.`;
+    } else if (['Blunder', 'Mistake', 'Inaccuracy'].includes(classification)) {
+      verdict = `Mauka mil gaya!! ${opponentName} ne yahan galti ki (${evalAfterDisplay})—Mikhail Tal ki tarah sharp attack se isko punish karo! ${oppPlanText}`;
+    } else {
+      verdict = `Strong response from ${opponentName} (${evalAfterDisplay}). Magnus Carlsen mindset rakho aur solid defense hold karo. ${oppPlanText}`;
+    }
+  } else if (classification === 'Brilliant') {
+    verdict = `Mikhail Tal style brilliance!! Risk lekar bhi ${san} ne poora board hila diya (${evalAfterDisplay})! ${oppPlanText}`;
   } else if (classification === 'Best' || classification === 'Great' || classification === 'Book') {
-    verdict = `Ekdum Grandmaster level chaal (${evalAfterDisplay})! Sahi plan pakda hai. ${oppPlanText}`;
+    verdict = `Carlsen & Gukesh level accuracy (${evalAfterDisplay})! Sahi plan aur tight prophylaxis. ${oppPlanText}`;
   } else if (classification === 'Good') {
-    verdict = `Theek-thak practical chaal (${evalAfterDisplay}). ${oppPlanText} ${
+    verdict = `Solid practical chaal (${evalAfterDisplay}). ${oppPlanText} ${
       bestInfo && bestInfo.san !== san ? `Waise ${bestInfo.summary} khelte toh aur maza aata.` : ''
     }`;
   } else {
     const roast =
       classification === 'Blunder'
-        ? 'Arre bhai aankh band karke khel raha tha kya?! Seedha blunder maara!'
-        : 'Yaar ye thodi silly mistake ho gayi!';
+        ? 'Ruko boss! Yahan heavy calculation slip ho gayi—'
+        : 'Chhoti si tactical slip ho gayi—';
     const issue =
       ownTargets.length > 0
-        ? `${ownTargets[0].square} par apna ${ownTargets[0].piece} aise hi free chhod diya jaise free Wi-Fi`
-        : `opponent ko ${(cpLoss / 100).toFixed(1)} pawn ka muft advantage de diya`;
+        ? `${ownTargets[0].square} par apna ${ownTargets[0].piece} loose chhut gaya`
+        : `opponent ko ${(cpLoss / 100).toFixed(1)} pawn ka free edge mil gaya`;
     verdict = `${roast} (${evalAfterDisplay}): ${issue}. ${oppPlanText} ${
-      bestInfo && bestInfo.san !== san ? `Iske badle ${bestInfo.summary} khelna chahiye tha.` : ''
+      bestInfo && bestInfo.san !== san ? `Champion fix: ${bestInfo.summary} khelna chahiye tha.` : ''
     }`;
   }
 
   return {
-    headline: `${classification} Chaal: ${san}`,
+    headline: isUserMove ? `Your Move (${classification}): ${san}` : `${opponentName} (${classification}): ${san}`,
     whyPlayed: whyParts.join(' '),
     whatItDoes: verdict.trim(),
     tacticalNote: motifs.length > 0 ? motifs.join(' • ') : 'Positional maneuvering',
-    betterAlternative:
-      bestInfo && bestInfo.san !== san
-        ? `Behtar chaal: ${bestInfo.summary}`
-        : bestMoveSan && bestMoveSan !== san
-        ? `Behtar chaal: ${bestMoveSan}`
-        : 'Top chaal kheli boss!',
+    betterAlternative: !isUserMove
+      ? oppReplyInfo
+        ? `Your best counter: ${oppReplyInfo.summary}`
+        : 'Stay solid & guard threats!'
+      : bestInfo && bestInfo.san !== san
+      ? `Champion move: ${bestInfo.summary}`
+      : bestMoveSan && bestMoveSan !== san
+      ? `Champion move: ${bestMoveSan}`
+      : 'Top World-Champion chaal!',
   };
 }
 

@@ -41,6 +41,8 @@ export function PuzzlesScreen() {
   const [status, setStatus] = useState<'solving' | 'opponent_reply' | 'wrong' | 'solved'>('solving');
   const [wrongSan, setWrongSan] = useState<string | null>(null);
   const [showHint, setShowHint] = useState(false);
+  const [usedSolution, setUsedSolution] = useState(false);
+  const [solutionSolvedIds, setSolutionSolvedIds] = useState<number[]>([]);
   const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(null);
   const [hitEffect, setHitEffect] = useState<BoardHitEffect | null>(null);
   const replyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -56,6 +58,7 @@ export function PuzzlesScreen() {
         setPuzzleNumber(cur);
         if (parsed.solvedCount >= 0) setSolvedCount(parsed.solvedCount);
         if (parsed.streak >= 0) setStreak(parsed.streak);
+        if (Array.isArray(parsed.solutionSolvedIds)) setSolutionSolvedIds(parsed.solutionSolvedIds);
       })
       .catch(() => {});
   }, []);
@@ -67,6 +70,7 @@ export function PuzzlesScreen() {
     setStatus('solving');
     setWrongSan(null);
     setShowHint(false);
+    setUsedSolution(false);
     setLastMove(null);
     setJumpInput(String(puzzle.number));
   }, [puzzle]);
@@ -82,7 +86,8 @@ export function PuzzlesScreen() {
     nextNum: number,
     nextUnlocked: number,
     nextSolved: number,
-    nextStreak: number
+    nextStreak: number,
+    nextSolIds: number[] = solutionSolvedIds
   ) => {
     AsyncStorage.setItem(
       PUZZLE_PROGRESS_KEY,
@@ -91,6 +96,7 @@ export function PuzzlesScreen() {
         highestUnlocked: nextUnlocked,
         solvedCount: nextSolved,
         streak: nextStreak,
+        solutionSolvedIds: nextSolIds,
       })
     ).catch(() => {});
   };
@@ -119,14 +125,19 @@ export function PuzzlesScreen() {
 
         if (isFinalStep || c.isCheckmate()) {
           setStatus('solved');
-          const nextSolved = puzzleNumber >= highestUnlocked ? solvedCount + 1 : solvedCount;
-          const nextStreak = streak + 1;
+          const countThisSolve = !usedSolution && (puzzleNumber >= highestUnlocked || solutionSolvedIds.includes(puzzleNumber));
+          const nextSolved = countThisSolve ? solvedCount + 1 : solvedCount;
+          const nextStreak = usedSolution ? 0 : streak + 1;
           const nextUnlocked = Math.max(highestUnlocked, puzzleNumber + 1);
+          const nextSolIds = usedSolution
+            ? Array.from(new Set([...solutionSolvedIds, puzzleNumber]))
+            : solutionSolvedIds.filter((id) => id !== puzzleNumber);
           setSolvedCount(nextSolved);
           setStreak(nextStreak);
           setHighestUnlocked(nextUnlocked);
-          saveProgress(puzzleNumber, nextUnlocked, nextSolved, nextStreak);
-          if (userProfile) {
+          setSolutionSolvedIds(nextSolIds);
+          saveProgress(puzzleNumber, nextUnlocked, nextSolved, nextStreak, nextSolIds);
+          if (userProfile && !usedSolution) {
             recordPuzzleSolvedInProfile(userProfile, nextSolved, nextStreak)
               .then(refreshProfile)
               .catch(() => {});
@@ -189,13 +200,70 @@ export function PuzzlesScreen() {
   };
 
   const expectedCurrentUci = puzzle.solutionLine[stepIndex] || puzzle.solutionUci;
-  const hintArrow = useMemo(() => {
-    if (!showHint || expectedCurrentUci.length < 4) return null;
-    return {
-      from: expectedCurrentUci.slice(0, 2),
-      to: expectedCurrentUci.slice(2, 4),
-    };
+  const hintSquare = useMemo(() => {
+    if (!showHint || expectedCurrentUci.length < 4) return [];
+    return [expectedCurrentUci.slice(0, 2)];
   }, [showHint, expectedCurrentUci]);
+
+  const handleStepSolution = () => {
+    if (status === 'solved' || status === 'opponent_reply') return;
+    const expectedUci = puzzle.solutionLine[stepIndex] || puzzle.solutionUci;
+    if (expectedUci.length < 4) return;
+    const c = new Chess(fen);
+    try {
+      const move = c.move({
+        from: expectedUci.slice(0, 2),
+        to: expectedUci.slice(2, 4),
+        promotion: (expectedUci[4] as 'q' | 'r' | 'b' | 'n') || 'q',
+      });
+      if (!move) return;
+      setUsedSolution(true);
+      setStreak(0);
+      setWrongSan(null);
+      setShowHint(false);
+      setFen(c.fen());
+      setLastMove({ from: move.from, to: move.to });
+
+      const isFinalStep = stepIndex >= puzzle.solutionLine.length - 1;
+      if (isFinalStep || c.isCheckmate()) {
+        setStatus('solved');
+        const nextUnlocked = Math.max(highestUnlocked, puzzleNumber + 1);
+        const nextSolIds = Array.from(new Set([...solutionSolvedIds, puzzleNumber]));
+        setHighestUnlocked(nextUnlocked);
+        setSolutionSolvedIds(nextSolIds);
+        saveProgress(puzzleNumber, nextUnlocked, solvedCount, 0, nextSolIds);
+        setHitEffect({ id: Date.now(), square: move.to, kind: 'brilliant' });
+        playChessEffect('brilliant', { soundEnabled, hapticsEnabled });
+      } else {
+        setStatus('opponent_reply');
+        playChessEffect(move.captured ? 'capture' : 'move', { soundEnabled, hapticsEnabled });
+        const oppUci = puzzle.solutionLine[stepIndex + 1];
+        const nextFenSnapshot = c.fen();
+        replyTimerRef.current = setTimeout(() => {
+          const afterOpp = new Chess(nextFenSnapshot);
+          try {
+            const oppMove = afterOpp.move({
+              from: oppUci.slice(0, 2),
+              to: oppUci.slice(2, 4),
+              promotion: (oppUci[4] as 'q' | 'r' | 'b' | 'n') || undefined,
+            });
+            if (oppMove) {
+              setFen(afterOpp.fen());
+              setLastMove({ from: oppMove.from, to: oppMove.to });
+              setStepIndex(stepIndex + 2);
+              setStatus('solving');
+              playChessEffect(oppMove.captured ? 'capture' : 'move', {
+                soundEnabled,
+                hapticsEnabled,
+              });
+            }
+          } catch {
+            setStatus('solving');
+          }
+        }, 420);
+      }
+    } catch {}
+  };
 
   const isNextUnlocked = puzzleNumber < highestUnlocked;
   const boardSize = Math.min(width - 28, 400);
@@ -257,7 +325,8 @@ export function PuzzlesScreen() {
             interactive={status !== 'solved' && status !== 'opponent_reply'}
             playerColor={puzzle.playerColor}
             lastMove={lastMove}
-            bestMoveArrow={hintArrow}
+            bestMoveArrow={null}
+            highlightSquares={hintSquare}
             classificationBadge={
               status === 'solved' && lastMove
                 ? { square: lastMove.to, classification: 'Brilliant' }
@@ -300,13 +369,20 @@ export function PuzzlesScreen() {
             }}
           >
             {status === 'solved'
-              ? `Solved! (${puzzle.solutionSan}) 🔥`
+              ? usedSolution
+                ? `Solution Complete (${puzzle.solutionSan}) — Next unlocked!`
+                : `Solved! (${puzzle.solutionSan}) 🔥`
               : status === 'opponent_reply'
               ? 'Brilliant Sacrifice! Opponent forced reply khel raha hai...'
               : status === 'wrong'
               ? `${wrongSan || 'Wrong move'} galat chaal hai! Dobara try karo ya Hint 💡 dabao.`
               : `${puzzle.title} — ${puzzle.playerColor === 'w' ? 'White' : 'Black'} to win!`}
           </Text>
+          {status !== 'solved' && solutionSolvedIds.includes(puzzle.number) && (
+            <Text style={{ color: '#F5C451', fontSize: 11.5, fontWeight: '700', marginTop: 4 }}>
+              Note: Pehle Solution dekha tha — ab khud fresh solve karo!
+            </Text>
+          )}
           {(status === 'solved' || showHint) && (
             <Text style={{ color: palette.textMuted, fontSize: 13, lineHeight: 19, marginTop: 6 }}>
               {status === 'solved' ? puzzle.explanationHinglish : puzzle.hintText}
@@ -315,6 +391,49 @@ export function PuzzlesScreen() {
         </View>
 
         {/* Controls (Next Strictly Locked Until Solved!) */}
+        <View style={styles.controlsRow}>
+          <Pressable
+            onPress={() => setShowHint(true)}
+            style={[styles.ctrlBtn, { backgroundColor: palette.card, borderColor: '#F5C451' }]}
+          >
+            <Ionicons name="bulb-outline" size={17} color="#F5C451" />
+            <Text style={{ color: '#F5C451', fontWeight: '800', fontSize: 12 }}>Hint</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={handleStepSolution}
+            disabled={status === 'solved' || status === 'opponent_reply'}
+            style={[
+              styles.ctrlBtn,
+              {
+                backgroundColor: palette.card,
+                borderColor: palette.accent,
+                opacity: status === 'solved' || status === 'opponent_reply' ? 0.5 : 1,
+              },
+            ]}
+          >
+            <Ionicons name="key-outline" size={17} color={palette.accent} />
+            <Text style={{ color: palette.accent, fontWeight: '800', fontSize: 12 }}>Solution</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => {
+              if (replyTimerRef.current) clearTimeout(replyTimerRef.current);
+              setFen(puzzle.fen);
+              setStepIndex(0);
+              setStatus('solving');
+              setWrongSan(null);
+              setShowHint(false);
+              setUsedSolution(false);
+              setLastMove(null);
+            }}
+            style={[styles.ctrlBtn, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}
+          >
+            <Ionicons name="refresh" size={17} color={palette.text} />
+            <Text style={{ color: palette.text, fontWeight: '800', fontSize: 12 }}>Reset</Text>
+          </Pressable>
+        </View>
+
         <View style={styles.controlsRow}>
           <Pressable
             onPress={() => goToPuzzle(puzzleNumber - 1)}
@@ -330,29 +449,6 @@ export function PuzzlesScreen() {
           >
             <Ionicons name="chevron-back" size={18} color={palette.text} />
             <Text style={{ color: palette.text, fontWeight: '800', fontSize: 12 }}>Prev</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => setShowHint(true)}
-            style={[styles.ctrlBtn, { backgroundColor: palette.card, borderColor: palette.accent }]}
-          >
-            <Ionicons name="bulb-outline" size={18} color={palette.accent} />
-            <Text style={{ color: palette.accent, fontWeight: '800', fontSize: 12 }}>Hint</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => {
-              if (replyTimerRef.current) clearTimeout(replyTimerRef.current);
-              setFen(puzzle.fen);
-              setStepIndex(0);
-              setStatus('solving');
-              setWrongSan(null);
-              setLastMove(null);
-            }}
-            style={[styles.ctrlBtn, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}
-          >
-            <Ionicons name="refresh" size={17} color={palette.text} />
-            <Text style={{ color: palette.text, fontWeight: '800', fontSize: 12 }}>Reset</Text>
           </Pressable>
 
           <Pressable

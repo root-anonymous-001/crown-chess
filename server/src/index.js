@@ -225,7 +225,7 @@ app.post('/api/analyze-move', async (req, res) => {
 
 app.post('/api/analyze-match', async (req, res) => {
   try {
-    const { moves = [], initialFen, enrichWithOllama = true } = req.body || {};
+    const { moves = [], initialFen, enrichWithOllama = true, playerColor = 'w', opponentName = 'Opponent' } = req.body || {};
     if (!Array.isArray(moves) || moves.length === 0) {
       return res.status(400).json({ error: 'moves array is required' });
     }
@@ -284,6 +284,7 @@ app.post('/api/analyze-match', async (req, res) => {
 
       counts[context.turn][classification] = (counts[context.turn][classification] || 0) + 1;
       const evalDisplay = formatEvalDisplay(afterEval.evalCp, afterEval.mateIn);
+      const isUserMove = context.turn === playerColor;
       const fallback = buildDeterministicExplanation({
         context,
         classification,
@@ -293,6 +294,8 @@ app.post('/api/analyze-match', async (req, res) => {
         bestMoveUci: effectiveBestUci,
         fenBefore,
         oppReplyUci: afterEval.bestUci,
+        isUserMove,
+        opponentName,
       });
 
       analysis.push({
@@ -321,16 +324,18 @@ app.post('/api/analyze-match', async (req, res) => {
       prevEval = afterEval;
     }
 
-    // Enrich turning points (Brilliant, Blunder, Mistake, Inaccuracy, Great) with Ollama if online
+    // Enrich turning points with Gemini 2.5 Flash (cloud) or local Ollama when available
     if (enrichWithOllama) {
-      const ollamaStatus = await checkOllamaHealth();
-      if (ollamaStatus.online) {
+      const hasGemini = Boolean(process.env.GEMINI_API_KEY);
+      const ollamaStatus = hasGemini ? { online: true } : await checkOllamaHealth();
+      if (hasGemini || ollamaStatus.online) {
         const keyIndices = analysis
           .map((item, idx) => ({ item, idx }))
           .filter(({ item }) =>
-            ['Brilliant', 'Blunder', 'Mistake', 'Inaccuracy', 'Great'].includes(item.classification)
+            ['Brilliant', 'Blunder', 'Mistake', 'Inaccuracy', 'Great'].includes(item.classification) ||
+            item.motifs?.includes('Checkmate')
           )
-          .slice(0, 10);
+          .slice(0, 12);
 
         for (const { item, idx } of keyIndices) {
           analysis[idx].explanation = await explainMoveWithOllama({
@@ -343,6 +348,9 @@ app.post('/api/analyze-match', async (req, res) => {
             oppPlan: item.explanation.whatItDoes,
             bestPvLine: item.bestPv || [],
             fallback: item.explanation,
+            isUserMove: item.turn === playerColor,
+            playerColor,
+            opponentName,
           });
         }
       }

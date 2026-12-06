@@ -218,11 +218,23 @@ export function GameOverCelebrationModal({
                   {Math.ceil(movesCount / 2)}
                 </Text>
               </View>
-              {myAcc !== null && (
+              {myAcc !== null && myAcc > 0 && (
                 <View style={[styles.statPill, { backgroundColor: palette.bgElevated }]}>
                   <Text style={{ color: palette.textMuted, fontSize: 10.5 }}>Accuracy</Text>
                   <Text style={{ color: palette.primary, fontWeight: '900', fontSize: 15 }}>
                     {myAcc}%
+                  </Text>
+                </View>
+              )}
+              {savedMatch?.moveTimesMs && savedMatch.moveTimesMs.length > 0 && (
+                <View style={[styles.statPill, { backgroundColor: palette.bgElevated }]}>
+                  <Text style={{ color: palette.textMuted, fontSize: 10.5 }}>Avg Pace</Text>
+                  <Text style={{ color: palette.accent, fontWeight: '900', fontSize: 15 }}>
+                    {(
+                      savedMatch.moveTimesMs.reduce((a, b) => a + b, 0) /
+                      savedMatch.moveTimesMs.length /
+                      1000
+                    ).toFixed(1)}s
                   </Text>
                 </View>
               )}
@@ -246,6 +258,38 @@ export function GameOverCelebrationModal({
                 </View>
               )}
             </View>
+
+            {/* Chess.com Style Move Quality Breakdown (Brilliant, Great, Best, Inaccuracy, Mistake, Blunder) */}
+            {savedMatch?.classificationCounts && (
+              <View style={styles.breakdownGrid}>
+                {(
+                  [
+                    { key: 'Brilliant', label: '!! Brilliant', color: '#22D3EE' },
+                    { key: 'Great', label: '! Great', color: '#38BDF8' },
+                    { key: 'Best', label: '★ Best', color: '#22C55E' },
+                    { key: 'Good', label: '✓ Good', color: '#86EFAC' },
+                    { key: 'Inaccuracy', label: '?! Inacc', color: '#FACC15' },
+                    { key: 'Mistake', label: '? Mistake', color: '#FB923C' },
+                    { key: 'Blunder', label: '?? Blunder', color: '#EF4444' },
+                  ] as const
+                ).map((item) => (
+                  <View
+                    key={item.key}
+                    style={[
+                      styles.breakdownChip,
+                      { backgroundColor: palette.bgElevated, borderColor: `${item.color}44` },
+                    ]}
+                  >
+                    <Text style={{ color: item.color, fontSize: 10.5, fontWeight: '900' }}>
+                      {item.label}
+                    </Text>
+                    <Text style={{ color: palette.text, fontSize: 13, fontWeight: '900' }}>
+                      {savedMatch.classificationCounts?.[item.key] ?? 0}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            )}
 
             {placementResult && (
               <View
@@ -403,6 +447,20 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
     gap: 2,
+  },
+  breakdownGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  breakdownChip: {
+    minWidth: '23%',
+    flexGrow: 1,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
   },
   noticeBox: {
     padding: 10,

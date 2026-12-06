@@ -14,7 +14,8 @@
       "bundleIdentifier": "com.crownchess.app",
       "supportsTablet": true,
       "infoPlist": {
-        "NSMicrophoneUsageDescription": "CrownChess uses your microphone for optional in-match voice chat with opponents."
+        "NSMicrophoneUsageDescription": "CrownChess uses your microphone for optional in-match voice chat with opponents.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {

@@ -132,6 +132,17 @@ export interface BrilliantMoment {
   createdAt: number;
 }
 
+export interface ClassificationCounts {
+  Brilliant: number;
+  Great: number;
+  Best: number;
+  Book: number;
+  Good: number;
+  Inaccuracy: number;
+  Mistake: number;
+  Blunder: number;
+}
+
 export interface MatchRecord {
   id: string;
   mode: TimeCategory;
@@ -152,6 +163,8 @@ export interface MatchRecord {
   whiteAccuracy: number;
   blackAccuracy: number;
   movesSan: string[];
+  moveTimesMs?: number[];
+  classificationCounts?: ClassificationCounts;
   pgn?: string;
   analyzedMoves?: AnalyzedMove[];
   brilliantMovesCount?: number;

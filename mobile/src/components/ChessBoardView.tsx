@@ -433,7 +433,8 @@ export function ChessBoardView({
                 const isCaptureTarget = legalTargets.get(square) === true;
 
                 let bg = isLight ? theme.light : theme.dark;
-                if (isLast || isArticleHi) bg = theme.highlight;
+                if (isLast) bg = theme.highlight;
+                if (isArticleHi) bg = 'rgba(245, 196, 81, 0.42)';
                 if (isSelected) bg = theme.selected;
                 if (isCheckSq) bg = theme.check;
 
@@ -452,8 +453,8 @@ export function ChessBoardView({
                       backgroundColor: bg,
                       alignItems: 'center',
                       justifyContent: 'center',
-                      borderWidth: is3DMode ? 0.45 : 0,
-                      borderColor: is3DMode ? 'rgba(0,0,0,0.12)' : 'transparent',
+                      borderWidth: isArticleHi ? 3 : is3DMode ? 0.45 : 0,
+                      borderColor: isArticleHi ? '#F5C451' : is3DMode ? 'rgba(0,0,0,0.12)' : 'transparent',
                     }}
                   >
                     {/* Rank coordinate */}

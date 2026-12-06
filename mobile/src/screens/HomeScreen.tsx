@@ -13,13 +13,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { getBotLabelForElo, TIME_CONTROLS } from '../config/constants';
-import { BRILLIANT_PLANNING_STEPS, FAMOUS_BRILLIANT_GAMES } from '../config/brilliantGuideData';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { fetchArticles, warmCloudServer } from '../services/apiService';
-import { fetchBrilliantMoments, fetchLast30Matches } from '../services/firestoreService';
-import { buildPersonalTrainingReport } from '../services/trainingCoach';
-import { BrilliantMoment, ChessArticle, MatchRecord } from '../types/chess';
+import { fetchLast30Matches } from '../services/firestoreService';
+import { ChessArticle, MatchRecord } from '../types/chess';
 import { AdBannerSlot } from '../components/AdBannerSlot';
 import { ChessBoardView } from '../components/ChessBoardView';
 import { PlayerSearchModal } from '../components/PlayerSearchModal';
@@ -42,24 +40,20 @@ export function HomeScreen() {
 
   const [articles, setArticles] = useState<ChessArticle[]>([]);
   const [recentGames, setRecentGames] = useState<MatchRecord[]>([]);
-  const [brilliantList, setBrilliantList] = useState<BrilliantMoment[]>([]);
   const [refreshSeed, setRefreshSeed] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
 
   const [activeArticle, setActiveArticle] = useState<ChessArticle | null>(null);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
-  const [brilliantGuideOpen, setBrilliantGuideOpen] = useState(false);
 
   const loadDashboard = useCallback(
     async (seed = refreshSeed) => {
-      const [arts, games, bril] = await Promise.all([
+      const [arts, games] = await Promise.all([
         fetchArticles(seed),
         userProfile ? fetchLast30Matches(userProfile.uid) : Promise.resolve([]),
-        userProfile ? fetchBrilliantMoments(userProfile.uid) : Promise.resolve([]),
       ]);
       setArticles(arts);
-      setRecentGames(games.slice(0, 12));
-      setBrilliantList(bril);
+      setRecentGames(games.slice(0, 5));
     },
     [refreshSeed, userProfile]
   );
@@ -347,137 +341,17 @@ export function HomeScreen() {
           </View>
         </View>
 
-        {/* Offline Infinite Puzzles Card (#1 -> Infinity) */}
-        <Pressable
-          onPress={() => navigation.navigate('Puzzles')}
-          style={[
-            styles.card,
-            {
-              backgroundColor: palette.card,
-              borderColor: '#F59E0B',
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 12,
-            },
-          ]}
-        >
-          <View
-            style={{
-              width: 46,
-              height: 46,
-              borderRadius: 14,
-              backgroundColor: 'rgba(245, 158, 11, 0.16)',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Ionicons name="extension-puzzle" size={24} color="#F59E0B" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: palette.text, fontWeight: '900', fontSize: 15.5 }}>
-              Offline Tactical Puzzles (#1 → ∞)
-            </Text>
-            <Text style={{ color: palette.textMuted, fontSize: 12, marginTop: 2 }}>
-              Infinite verified puzzles starting from #1 • Works 100% offline
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={22} color="#F59E0B" />
-        </Pressable>
-
-        {/* Personal AI Training Coach (Learns from Your Matches) */}
-        {(() => {
-          const report = buildPersonalTrainingReport(recentGames, userProfile?.elo || 400);
-          return (
-            <View style={[styles.card, { backgroundColor: palette.card, borderColor: '#22C55E' }]}>
-              <View style={styles.cardTitleRow}>
-                <Ionicons name="fitness-outline" size={18} color="#22C55E" />
-                <Text style={[styles.cardTitle, { color: palette.text }]}>AI Personal Trainer</Text>
-                <Text style={{ color: '#22C55E', fontWeight: '900', fontSize: 11 }}>
-                  Focus: {report.weakestArea}
-                </Text>
-              </View>
-              <Text style={{ color: palette.textMuted, fontSize: 12.5, lineHeight: 18 }}>
-                {report.coachAdviceHinglish}
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-                <Pressable
-                  onPress={() =>
-                    navigation.navigate('Match', {
-                      mode: 'bot',
-                      timeControl: '10+0',
-                      category: 'bot',
-                      botElo: report.recommendedTrainerElo,
-                      playerColor: botColor,
-                    })
-                  }
-                  style={[styles.playBtn, { flex: 1, backgroundColor: '#22C55E', paddingVertical: 9 }]}
-                >
-                  <Text style={{ color: '#052E16', fontWeight: '900', fontSize: 12.5 }}>
-                    Train vs {report.recommendedTrainerElo} Bot
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => navigation.navigate('Puzzles')}
-                  style={[
-                    styles.playBtn,
-                    { backgroundColor: palette.bgElevated, borderWidth: 1, borderColor: '#22C55E', paddingHorizontal: 14, paddingVertical: 9 },
-                  ]}
-                >
-                  <Text style={{ color: '#22C55E', fontWeight: '900', fontSize: 12.5 }}>Puzzles</Text>
-                </Pressable>
-              </View>
-            </View>
-          );
-        })()}
-
-        {/* Brilliant Moves Showcase + Planning Guide */}
+        {/* Recent Last 5 Matches */}
         <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>Brilliant Moves (!!)</Text>
-          <Pressable onPress={() => setBrilliantGuideOpen(true)}>
-            <Text style={{ color: '#22D3EE', fontSize: 12, fontWeight: '900' }}>
-              How to Plan !! & Famous Games →
-            </Text>
-          </Pressable>
-        </View>
-        {brilliantList.length === 0 ? (
-          <Pressable
-            onPress={() => setBrilliantGuideOpen(true)}
-            style={[styles.emptyBox, { backgroundColor: palette.card, borderColor: '#22D3EE' }]}
-          >
-            <Ionicons name="sparkles" size={22} color="#22D3EE" />
-            <Text style={{ color: palette.textMuted, fontSize: 12.5, flex: 1 }}>
-              Tap here to learn how Brilliant (!!) sacrifices are planned + explore iconic games (Morphy, Kasparov & more)!
-            </Text>
-          </Pressable>
-        ) : (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
-            {brilliantList.map((b) => (
-              <View
-                key={b.id}
-                style={[styles.brilliantCard, { backgroundColor: palette.card, borderColor: '#22D3EE' }]}
-              >
-                <ChessBoardView
-                  fen={b.fenAfter}
-                  boardSize={132}
-                  interactive={false}
-                  lastMove={{ from: b.from, to: b.to }}
-                  classificationBadge={{ square: b.to, classification: 'Brilliant' }}
-                />
-                <Text style={[styles.brilSan, { color: '#22D3EE' }]}>!! {b.san}</Text>
-                <Text style={{ color: palette.textMuted, fontSize: 11 }} numberOfLines={1}>
-                  vs {b.opponentName}
-                </Text>
-              </View>
-            ))}
-          </ScrollView>
-        )}
-
-        {/* Recent Game History */}
-        <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>Recent Game History</Text>
-          <Pressable onPress={() => navigation.navigate('MatchesTab')}>
-            <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '800' }}>See Last 30 →</Text>
-          </Pressable>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>Last 5 Matches</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Pressable onPress={() => navigation.navigate('AccountTab', { openAllStats: true })}>
+              <Text style={{ color: palette.accent, fontSize: 12, fontWeight: '800' }}>View All Stats 📊</Text>
+            </Pressable>
+            <Pressable onPress={() => navigation.navigate('MatchesTab')}>
+              <Text style={{ color: palette.primary, fontSize: 12, fontWeight: '800' }}>Last 30 →</Text>
+            </Pressable>
+          </View>
         </View>
         {recentGames.length === 0 ? (
           <View style={[styles.emptyBox, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}>
@@ -488,7 +362,7 @@ export function HomeScreen() {
           </View>
         ) : (
           <View style={{ gap: 8 }}>
-            {recentGames.slice(0, 4).map((g) => {
+            {recentGames.slice(0, 5).map((g) => {
               const resColor =
                 g.result === 'win' ? '#22C55E' : g.result === 'loss' ? '#EF4444' : '#F59E0B';
               return (
@@ -544,73 +418,6 @@ export function HomeScreen() {
           ))}
         </View>
       </ScrollView>
-
-      {/* Brilliant Moves Planning & Famous Games Modal */}
-      <Modal
-        visible={brilliantGuideOpen}
-        animationType="slide"
-        onRequestClose={() => setBrilliantGuideOpen(false)}
-      >
-        <SafeAreaView style={[styles.container, { backgroundColor: palette.bg }]}>
-          <View style={styles.readerHeader}>
-            <Pressable onPress={() => setBrilliantGuideOpen(false)} style={{ padding: 6 }}>
-              <Ionicons name="close" size={26} color={palette.text} />
-            </Pressable>
-            <Text style={{ color: '#22D3EE', fontWeight: '900', fontSize: 14 }}>
-              !! Brilliant Moves Masterclass
-            </Text>
-            <View style={{ width: 32 }} />
-          </View>
-          <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
-            <Text style={[styles.readerTitle, { color: palette.text }]}>
-              Brilliant Moves (!!) Kaise Plan Aur Execute Karein? 🧠🔥
-            </Text>
-            {BRILLIANT_PLANNING_STEPS.map((st, idx) => (
-              <View
-                key={idx}
-                style={[styles.secCard, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}
-              >
-                <Text style={{ color: '#22D3EE', fontWeight: '900', fontSize: 14, marginBottom: 5 }}>
-                  {st.step}
-                </Text>
-                <Text style={{ color: palette.text, fontSize: 13.5, lineHeight: 20 }}>{st.body}</Text>
-              </View>
-            ))}
-
-            <Text style={[styles.sectionTitle, { color: palette.text, marginTop: 8 }]}>
-              Famous Chess History Ke Brilliant Games ✨
-            </Text>
-            {FAMOUS_BRILLIANT_GAMES.map((fg) => (
-              <View
-                key={fg.id}
-                style={[styles.secCard, { backgroundColor: palette.card, borderColor: '#22D3EE', gap: 8 }]}
-              >
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text style={{ color: palette.text, fontWeight: '900', fontSize: 15 }}>{fg.title}</Text>
-                  <Text style={{ color: '#22D3EE', fontWeight: '900', fontSize: 13 }}>{fg.moveSan}</Text>
-                </View>
-                <Text style={{ color: palette.textMuted, fontSize: 11.5 }}>
-                  {fg.players} • {fg.year} • {fg.theme}
-                </Text>
-                <View style={{ alignItems: 'center', marginVertical: 4 }}>
-                  <ChessBoardView
-                    fen={fg.fen}
-                    boardSize={216}
-                    interactive={false}
-                    lastMove={{ from: fg.from, to: fg.to }}
-                    bestMoveArrow={{ from: fg.from, to: fg.to }}
-                    classificationBadge={{ square: fg.to, classification: 'Brilliant' }}
-                  />
-                </View>
-                <Text style={{ color: palette.text, fontSize: 13, lineHeight: 19 }}>{fg.storyHinglish}</Text>
-                <Text style={{ color: palette.primary, fontSize: 12.5, fontWeight: '800', lineHeight: 18 }}>
-                  {fg.planningLesson}
-                </Text>
-              </View>
-            ))}
-          </ScrollView>
-        </SafeAreaView>
-      </Modal>
 
       {/* Player Search Modal */}
       <PlayerSearchModal

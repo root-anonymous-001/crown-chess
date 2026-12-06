@@ -446,7 +446,7 @@ function findHangingTargets(chess: Chess, defenderColor: 'w' | 'b') {
   return out;
 }
 
-function analyzeSinglePly(chess: Chess, san: string, i: number): AnalyzedMove | null {
+function analyzeSinglePly(chess: Chess, san: string, i: number, playerColor: 'w' | 'b' = 'w'): AnalyzedMove | null {
   const fenBefore = chess.fen();
   const turn = chess.turn();
   const oppTurn = turn === 'w' ? 'b' : 'w';
@@ -534,45 +534,70 @@ function analyzeSinglePly(chess: Chess, san: string, i: number): AnalyzedMove | 
 
   const bestSan = bestMove ? bestMove.san : played.san;
   const evalDisplay = formatEval(evalAfter, isMateDelivered ? 0 : null);
+  const isUserMove = turn === playerColor;
 
-  // Desi Chess Streamer Roast + Grandmaster Commentary
-  const whyPlayed = isMateDelivered
-    ? `Arre bhai kya crazy finish maari! ${played.san} ne opponent ke Raja ko saare escape squares band karke seedha CHECKMATE thok diya!`
-    : captured
-    ? `${played.san} se ${played.to} par khada ${captured} uda diya${chess.inCheck() ? ' — wo bhi check ke saath, full swag!' : '!'}`
-    : oppHanging.length > 0
-    ? `${played.san} ne ${movedPiece} ko ${played.to} par launch kiya aur opponent ke ${oppHanging[0].square} (${oppHanging[0].piece}) ko nishane par le liya!`
-    : `${played.san} se ${movedPiece} ${played.to} par set hua${chess.inCheck() ? ' — Raja pe seedha check!' : ' taaki board pe control bade!'}`;
+  // Player-Aware World Champion Lens (Mikhail Tal, Magnus Carlsen, D Gukesh)
+  let whyPlayed = '';
+  if (isUserMove) {
+    whyPlayed = isMateDelivered
+      ? `Checkmate!! ${played.san} ne opponent ke Raja ko saare escape squares se lock karke historic finish di!`
+      : captured
+      ? `Tune ${played.san} se ${played.to} par ${captured} capture kiya${chess.inCheck() ? ' — seedha check ke saath tempo bhi mila!' : '.'}`
+      : oppHanging.length > 0
+      ? `Tune ${played.san} se ${movedPiece} ko ${played.to} par set karke ${oppHanging[0].square} (${oppHanging[0].piece}) par pressure banaya!`
+      : `Tune ${played.san} se ${movedPiece} ko ${played.to} par deploy kiya${chess.inCheck() ? ' (with check!)' : ' taaki center & piece coordination strong ho!'}`;
+  } else {
+    whyPlayed = isMateDelivered
+      ? `Alert: Opponent ne ${played.san} khelkar CHECKMATE kar diya — tumhara Raja box ho gaya.`
+      : captured
+      ? `Opponent ne ${played.san} se ${played.to} par tumhara ${captured} kaat liya${chess.inCheck() ? ' + check!' : '.'}`
+      : `Opponent ne ${played.san} se ${movedPiece} ko ${played.to} par launch kiya${chess.inCheck() ? ' — seedha tumhare Raja pe check!' : '.'}`;
+  }
 
   let oppPlan = '';
   if (oppReply) {
     if (oppReply.captured) {
-      oppPlan = `Opponent ab ${oppReply.san} khelkar ${oppReply.to} par ${PIECE_NAMES[oppReply.captured]} lapakne ke mood me hai.`;
+      oppPlan = isUserMove
+        ? `Opponent ab ${oppReply.san} se ${oppReply.to} par ${PIECE_NAMES[oppReply.captured]} lena chahta hai.`
+        : `Tumhare liye best counter: ${oppReply.san} (${oppReply.to} par ${PIECE_NAMES[oppReply.captured]} capture) try karo!`;
     } else if (oppReply.san.includes('+')) {
-      oppPlan = `Opponent ab ${oppReply.san} se counter-check maarke game palatna chahta hai.`;
+      oppPlan = isUserMove
+        ? `Dhyan rahe: Opponent ab ${oppReply.san} check maarke counter-attack dhoondh raha hai.`
+        : `Sharp reply: ${oppReply.san} check se tum counter-pressure bana sakte ho!`;
     } else {
-      oppPlan = `Opponent ka agla plan ${oppReply.san} khelkar ${oppReply.to} pe dabav banana hai.`;
+      oppPlan = isUserMove
+        ? `Opponent ka agla idea ${oppReply.san} khelkar ${oppReply.to} control karna hai.`
+        : `Carlsen prophylaxis: Tumhare liye ${oppReply.san} se position consolidate karna best hai.`;
     }
   }
 
   let whatItDoes = '';
-  if (classification === 'Brilliant') {
-    whatItDoes = `Kya crazy chaal chali hai bhai!! ${played.san} ne sacrifice maar ke poora board hila diya (${evalDisplay})! ${oppPlan}`;
+  if (!isUserMove) {
+    if (isMateDelivered) {
+      whatItDoes =
+        'Checkmate Threat Missed! Opponent ne yahan tumhari king safety break kar di. Agli baar king escape squares aur back-rank defenders pehle count karo!';
+    } else if (classification === 'Blunder' || classification === 'Mistake' || classification === 'Inaccuracy') {
+      whatItDoes = `Mauka mil gaya boss!! Opponent ne yahan galti ki (${evalDisplay})! Mikhail Tal jaise sharp calculation lagao — ab tumhare paas game palatne ka golden chance hai. ${oppPlan}`;
+    } else {
+      whatItDoes = `Dhyan rakhna: Opponent ne strong move chala (${evalDisplay}). Magnus Carlsen mindset rakho aur thanda rehkar best defense hold karo. ${oppPlan}`;
+    }
+  } else if (classification === 'Brilliant') {
+    whatItDoes = `Mikhail Tal style magic!! ${played.san} sacrifice ne board par storm laa diya (${evalDisplay})! ${oppPlan}`;
   } else if (classification === 'Best' || classification === 'Great' || classification === 'Book') {
-    whatItDoes = `Ekdum Grandmaster level chaal (${evalDisplay})! Sahi plan pakda hai. ${oppPlan || 'Opponent ke paas koi easy jawab nahi bacha.'}`;
+    whatItDoes = `Carlsen & Gukesh level accuracy (${evalDisplay})! Sahi plan aur tight control bana hua hai. ${oppPlan || 'Opponent ke paas koi easy counterplay nahi bacha.'}`;
   } else if (classification === 'Good') {
-    whatItDoes = `Solid chaal hai (${evalDisplay}), par ${bestSan !== played.san ? `bhai ${bestSan} (${bestPurpose}) aur zyada khatarnak tha.` : ''} ${oppPlan}`;
+    whatItDoes = `Solid practical move (${evalDisplay}), par Gukesh-level calculation dekhein toh ${bestSan !== played.san ? `${bestSan} (${bestPurpose}) aur zyada khatarnak tha.` : ''} ${oppPlan}`;
   } else {
     const roastLead =
       classification === 'Blunder'
-        ? 'Arre bhai aankh band karke khel raha tha kya?! Ye toh seedha blunder ho gaya!'
-        : 'Arre yaar, ye thodi silly mistake ho gayi!';
+        ? 'Ruko boss! Yahan heavy slip ho gayi—'
+        : 'Chhoti si calculation miss ho gayi—';
     const blunderCause =
       ownHanging.length > 0
-        ? `${ownHanging[0].square} par apna ${ownHanging[0].piece} aise hi free me chhod diya jaise free Wi-Fi!`
-        : `opponent ko ${(cpLoss / 100).toFixed(1)} pawn ka muft advantage de diya.`;
-    whatItDoes = `${roastLead} (${evalDisplay}): ${blunderCause} ${oppPlan} ${
-      bestSan !== played.san ? `Iske badle ${bestSan} khelna tha jo ${bestPurpose}.` : ''
+        ? `${ownHanging[0].square} par apna ${ownHanging[0].piece} undefended chhut gaya`
+        : `opponent ko ${(cpLoss / 100).toFixed(1)} pawn ka free edge mil gaya`;
+    whatItDoes = `${roastLead} (${evalDisplay}): ${blunderCause}. ${oppPlan} ${
+      bestSan !== played.san ? `Champion fix: Iske badle ${bestSan} khelna tha jo ${bestPurpose}.` : ''
     }`;
   }
 
@@ -594,11 +619,17 @@ function analyzeSinglePly(chess: Chess, san: string, i: number): AnalyzedMove | 
     classification,
     motifs,
     explanation: {
-      headline: `${classification}: ${played.san}`,
+      headline: isUserMove ? `Your Move (${classification}): ${played.san}` : `Opponent (${classification}): ${played.san}`,
       whyPlayed,
       whatItDoes: whatItDoes.trim(),
       tacticalNote: motifs.join(' • ') || 'Positional balance',
-      betterAlternative: bestSan !== played.san ? `Better move: ${bestSan} (${bestPurpose})` : 'Top engine chaal kheli boss!',
+      betterAlternative: !isUserMove
+        ? oppReply
+          ? `Your best counter: ${oppReply.san}`
+          : 'Apna defense compact rakho!'
+        : bestSan !== played.san
+        ? `Champion move: ${bestSan} (${bestPurpose})`
+        : 'World-Champion top choice!',
       source: 'on-device-engine',
     },
     fenBefore,
@@ -606,7 +637,7 @@ function analyzeSinglePly(chess: Chess, san: string, i: number): AnalyzedMove | 
   };
 }
 
-export function analyzeMatchLocally(movesSan: string[]): {
+export function analyzeMatchLocally(movesSan: string[], playerColor: 'w' | 'b' = 'w'): {
   whiteAccuracy: number;
   blackAccuracy: number;
   moves: AnalyzedMove[];
@@ -617,7 +648,7 @@ export function analyzeMatchLocally(movesSan: string[]): {
   const bAcc: number[] = [];
 
   for (let i = 0; i < movesSan.length; i++) {
-    const item = analyzeSinglePly(chess, movesSan[i], i);
+    const item = analyzeSinglePly(chess, movesSan[i], i, playerColor);
     if (!item) break;
     if (item.turn === 'w') wAcc.push(item.accuracy);
     else bAcc.push(item.accuracy);
@@ -628,7 +659,7 @@ export function analyzeMatchLocally(movesSan: string[]): {
   return { whiteAccuracy: avg(wAcc), blackAccuracy: avg(bAcc), moves: analyzed };
 }
 
-export async function analyzeMatchLocallyAsync(movesSan: string[]): Promise<{
+export async function analyzeMatchLocallyAsync(movesSan: string[], playerColor: 'w' | 'b' = 'w'): Promise<{
   whiteAccuracy: number;
   blackAccuracy: number;
   moves: AnalyzedMove[];
@@ -639,7 +670,7 @@ export async function analyzeMatchLocallyAsync(movesSan: string[]): Promise<{
   const bAcc: number[] = [];
 
   for (let i = 0; i < movesSan.length; i++) {
-    const item = analyzeSinglePly(chess, movesSan[i], i);
+    const item = analyzeSinglePly(chess, movesSan[i], i, playerColor);
     if (!item) break;
     if (item.turn === 'w') wAcc.push(item.accuracy);
     else bAcc.push(item.accuracy);

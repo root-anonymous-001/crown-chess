@@ -39,11 +39,14 @@ import {
   sendNotification,
   subscribeFirestoreOnlineMatch,
   updateFirestoreOnlineVoice,
+  updateMatchAnalysisInStore,
 } from '../services/firestoreService';
-import { evaluateStaticCp } from '../services/localChessEngine';
+import { analyzeMatchLocallyAsync, evaluateStaticCp } from '../services/localChessEngine';
+import { evaluateJohnyTrainerMove, JohnyCoachFeedback } from '../services/trainingCoach';
 import { playChessEffect, SoundEffectType } from '../services/soundService';
 import {
   BoardThemeId,
+  ClassificationCounts,
   MatchRecord,
   PieceStyleId,
   PlacementTestRecord,
@@ -51,6 +54,7 @@ import {
 } from '../types/chess';
 import { InterstitialAdModal } from '../components/AdBannerSlot';
 import { BoardHitEffect, ChessBoardView } from '../components/ChessBoardView';
+import { ChessPieceSvg } from '../components/ChessPieceSvg';
 import { EvaluationBar } from '../components/EvaluationBar';
 import { GameOverCelebrationModal } from '../components/GameOverCelebrationModal';
 import { WebRtcVoiceBridge } from '../components/WebRtcVoiceBridge';
@@ -65,6 +69,7 @@ export type MatchRouteParams = {
   isRated?: boolean;
   eloRange?: 'any' | '100' | '250';
   isPlacementTest?: boolean;
+  isTrainerMode?: boolean;
 };
 
 function formatClock(ms: number): string {
@@ -74,6 +79,48 @@ function formatClock(ms: number): string {
   return `${min}:${sec < 10 ? '0' : ''}${sec}`;
 }
 
+const START_COUNTS: Record<'q' | 'r' | 'b' | 'n' | 'p', number> = { q: 1, r: 2, b: 2, n: 2, p: 8 };
+const PIECE_VALS: Record<'q' | 'r' | 'b' | 'n' | 'p', number> = { q: 9, r: 5, b: 3, n: 3, p: 1 };
+
+function computeCapturedPieces(fen: string): {
+  capturedByWhite: Array<'q' | 'r' | 'b' | 'n' | 'p'>;
+  capturedByBlack: Array<'q' | 'r' | 'b' | 'n' | 'p'>;
+  whiteLead: number;
+} {
+  try {
+    const c = new Chess(fen);
+    const curW: Record<string, number> = { q: 0, r: 0, b: 0, n: 0, p: 0 };
+    const curB: Record<string, number> = { q: 0, r: 0, b: 0, n: 0, p: 0 };
+    for (const row of c.board()) {
+      for (const sq of row) {
+        if (!sq || sq.type === 'k') continue;
+        if (sq.color === 'w') curW[sq.type] = (curW[sq.type] || 0) + 1;
+        else curB[sq.type] = (curB[sq.type] || 0) + 1;
+      }
+    }
+    const order: Array<'q' | 'r' | 'b' | 'n' | 'p'> = ['q', 'r', 'b', 'n', 'p'];
+    const capturedByWhite: Array<'q' | 'r' | 'b' | 'n' | 'p'> = [];
+    const capturedByBlack: Array<'q' | 'r' | 'b' | 'n' | 'p'> = [];
+    let whiteScore = 0;
+    let blackScore = 0;
+    for (const t of order) {
+      const lostB = Math.max(0, START_COUNTS[t] - (curB[t] || 0));
+      for (let i = 0; i < lostB; i++) {
+        capturedByWhite.push(t);
+        whiteScore += PIECE_VALS[t];
+      }
+      const lostW = Math.max(0, START_COUNTS[t] - (curW[t] || 0));
+      for (let i = 0; i < lostW; i++) {
+        capturedByBlack.push(t);
+        blackScore += PIECE_VALS[t];
+      }
+    }
+    return { capturedByWhite, capturedByBlack, whiteLead: whiteScore - blackScore };
+  } catch {
+    return { capturedByWhite: [], capturedByBlack: [], whiteLead: 0 };
+  }
+}
+
 export function MatchScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<RouteProp<{ Match: MatchRouteParams }, 'Match'>>();
@@ -81,6 +128,7 @@ export function MatchScreen() {
 
   const pendingTest = userProfile?.pendingPlacementTest;
   const isPlacementTest = Boolean(route.params?.isPlacementTest || pendingTest);
+  const isTrainerMode = Boolean(route.params?.isTrainerMode);
 
   const params: MatchRouteParams = route.params || {
     mode: 'bot',
@@ -123,10 +171,14 @@ export function MatchScreen() {
   const [opponentName, setOpponentName] = useState(
     isPlacementTest
       ? `Placement Examiner (${initialBotElo})`
+      : isTrainerMode
+      ? `Johny the GM (${initialBotElo})`
       : params.mode === 'bot'
       ? `${getBotLabelForElo(initialBotElo)} (${initialBotElo})`
       : 'Searching...'
   );
+  const [johnyFeedback, setJohnyFeedback] = useState<JohnyCoachFeedback | null>(null);
+  const [trainerPaused, setTrainerPaused] = useState(false);
   const [opponentElo, setOpponentElo] = useState(initialBotElo);
   const [opponentUid, setOpponentUid] = useState(params.mode === 'bot' || isPlacementTest ? 'crown_bot' : '');
   const [onlineMatchId, setOnlineMatchId] = useState<string | null>(null);
@@ -167,6 +219,9 @@ export function MatchScreen() {
   const [incomingVoiceReq, setIncomingVoiceReq] = useState<{ fromName: string } | null>(null);
   const [incomingSignal, setIncomingSignal] = useState<unknown | null>(null);
 
+  const [reviewPlyIndex, setReviewPlyIndex] = useState<number | null>(null);
+  const lastTurnAtRef = useRef<number>(Date.now());
+  const moveTimesRef = useRef<number[]>([]);
   const gameEndedRef = useRef(false);
 
   const goExit = useCallback(() => {
@@ -231,6 +286,7 @@ export function MatchScreen() {
       playChessEffect(result === 'win' ? 'victory' : 'defeat', { soundEnabled, hapticsEnabled });
 
       const sanHistory = chessRef.current.history();
+      const recordedTimes = [...moveTimesRef.current];
       const isAbort = reason.toLowerCase().includes('abort');
       const eloBefore = userProfile?.elo || 400;
       const score: 1 | 0.5 | 0 = result === 'win' ? 1 : result === 'draw' ? 0.5 : 0;
@@ -254,6 +310,7 @@ export function MatchScreen() {
         whiteAccuracy: 0,
         blackAccuracy: 0,
         movesSan: sanHistory,
+        moveTimesMs: recordedTimes,
         analyzedMoves: [],
         brilliantMovesCount: 0,
         eloBefore,
@@ -276,53 +333,111 @@ export function MatchScreen() {
         showPopupNow();
       }
 
-      if (userProfile && !isAbort) {
+      if (!isAbort) {
         void (async () => {
           try {
-            let activeProfile = userProfile;
-            let placementResult: PlacementTestRecord | undefined;
-            if (isPlacementTest && userProfile.pendingPlacementTest) {
-              const testOutcome = await completePlacementTest(userProfile, {
-                result,
-                accuracy: result === 'win' ? 82 : result === 'draw' ? 68 : 48,
-                movesSan: sanHistory,
-                reason,
-              });
-              activeProfile = testOutcome.updatedProfile;
-              placementResult = testOutcome.testRecord;
+            // Compute per-move Chess.com stats (Brilliant/Great/Best/Inacc/Mistake/Blunder) asynchronously!
+            const localAna = sanHistory.length > 0 ? await analyzeMatchLocallyAsync(sanHistory, myColor) : null;
+            const counts: ClassificationCounts = {
+              Brilliant: 0,
+              Great: 0,
+              Best: 0,
+              Book: 0,
+              Good: 0,
+              Inaccuracy: 0,
+              Mistake: 0,
+              Blunder: 0,
+            };
+            if (localAna) {
+              for (const mv of localAna.moves) {
+                if (mv.turn === myColor) {
+                  counts[mv.classification] = (counts[mv.classification] || 0) + 1;
+                }
+              }
             }
+            const whiteAcc = localAna?.whiteAccuracy || 0;
+            const blackAcc = localAna?.blackAccuracy || 0;
+            const playerAcc = myColor === 'w' ? whiteAcc : blackAcc;
 
-            const saved = await saveMatchAndUpdateStats(activeProfile, {
-              mode: isBotActive ? 'bot' : params.category === 'bot' ? 'blitz' : params.category,
-              timeControl: params.timeControl,
-              isBot: isBotActive,
-              isPlacementTest,
-              isRated: params.isRated !== false,
-              botElo: isBotActive ? botElo : undefined,
-              playerColor: myColor,
-              opponentUid: opponentUid || 'opponent',
-              opponentName,
-              opponentElo,
-              result,
-              reason,
-              whiteAccuracy: 0,
-              blackAccuracy: 0,
-              movesSan: sanHistory,
-              analyzedMoves: [],
-              brilliantMovesCount: 0,
-              brilliantMoments: [],
-            });
-            refreshProfile(saved.updatedProfile);
             setGameOverState((prev) =>
               prev
                 ? {
                     ...prev,
-                    savedMatch: saved.savedMatch,
-                    demotionTriggered: saved.demotionTriggered,
-                    placementResult,
+                    savedMatch: prev.savedMatch
+                      ? {
+                          ...prev.savedMatch,
+                          whiteAccuracy: whiteAcc,
+                          blackAccuracy: blackAcc,
+                          classificationCounts: counts,
+                          analyzedMoves: localAna?.moves || [],
+                        }
+                      : undefined,
                   }
                 : prev
             );
+
+            if (userProfile) {
+              let activeProfile = userProfile;
+              let placementResult: PlacementTestRecord | undefined;
+              if (isPlacementTest && userProfile.pendingPlacementTest) {
+                const testOutcome = await completePlacementTest(userProfile, {
+                  result,
+                  accuracy: playerAcc || 48,
+                  movesSan: sanHistory,
+                  reason,
+                });
+                activeProfile = testOutcome.updatedProfile;
+                placementResult = testOutcome.testRecord;
+              }
+
+              const saved = await saveMatchAndUpdateStats(activeProfile, {
+                mode: isBotActive ? 'bot' : params.category === 'bot' ? 'blitz' : params.category,
+                timeControl: params.timeControl,
+                isBot: isBotActive,
+                isPlacementTest,
+                isRated: params.isRated !== false,
+                botElo: isBotActive ? botElo : undefined,
+                playerColor: myColor,
+                opponentUid: opponentUid || 'opponent',
+                opponentName,
+                opponentElo,
+                result,
+                reason,
+                whiteAccuracy: whiteAcc,
+                blackAccuracy: blackAcc,
+                movesSan: sanHistory,
+                moveTimesMs: recordedTimes,
+                classificationCounts: counts,
+                analyzedMoves: localAna?.moves || [],
+                brilliantMovesCount: counts.Brilliant,
+                brilliantMoments: (localAna?.moves || [])
+                  .filter((m) => m.turn === myColor && m.classification === 'Brilliant')
+                  .map((m) => ({
+                    san: m.san,
+                    fenBefore: m.fenBefore,
+                    fenAfter: m.fenAfter,
+                    from: m.from,
+                    to: m.to,
+                    opponentName,
+                    headline: m.explanation.headline,
+                  })),
+              });
+              refreshProfile(saved.updatedProfile);
+              await updateMatchAnalysisInStore(activeProfile.uid, saved.savedMatch.id, {
+                classificationCounts: counts,
+                moveTimesMs: recordedTimes,
+              }).catch(() => {});
+              setGameOverState((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      savedMatch: { ...saved.savedMatch, classificationCounts: counts, moveTimesMs: recordedTimes },
+                      demotionTriggered: saved.demotionTriggered,
+                      placementResult,
+                    }
+                  : prev
+              );
+            }
           } catch {}
         })();
       }
@@ -374,9 +489,9 @@ export function MatchScreen() {
   const finalizeRef = useRef(finalizeMatch);
   finalizeRef.current = finalizeMatch;
 
-  // Bot turn runner (stable dependencies only!)
+  // Bot turn runner (pauses automatically if Johny the GM spots a major player threat & prompts Undo!)
   useEffect(() => {
-    if (!isBotActive || gameEndedRef.current || searchingOnline) return;
+    if (!isBotActive || gameEndedRef.current || searchingOnline || trainerPaused) return;
     const c = chessRef.current;
     if (c.isGameOver() || c.turn() === myColor) {
       setBotThinking(false);
@@ -413,6 +528,10 @@ export function MatchScreen() {
         }
 
         if (move) {
+          const now = Date.now();
+          moveTimesRef.current.push(Math.max(100, now - lastTurnAtRef.current));
+          lastTurnAtRef.current = now;
+          setReviewPlyIndex(null);
           setFen(c.fen());
           setMovesSan(c.history());
           setLastMove({ from: move.from, to: move.to });
@@ -434,7 +553,7 @@ export function MatchScreen() {
       clearTimeout(timer);
       setBotThinking(false);
     };
-  }, [fen, isBotActive, searchingOnline, myColor, botElo, serverUrlOverride, incMs]);
+  }, [fen, isBotActive, searchingOnline, trainerPaused, myColor, botElo, serverUrlOverride, incMs]);
 
   // Worldwide Online Matchmaking (Firestore Global Cloud Queue + Companion Socket.IO)
   useEffect(() => {
@@ -482,6 +601,10 @@ export function MatchScreen() {
             promotion: data.move.promotion || 'q',
           });
           if (mv) {
+            const now = Date.now();
+            moveTimesRef.current.push(Math.max(100, now - lastTurnAtRef.current));
+            lastTurnAtRef.current = now;
+            setReviewPlyIndex(null);
             setFen(c.fen());
             setMovesSan(c.history());
             setLastMove({ from: mv.from, to: mv.to });
@@ -636,6 +759,10 @@ export function MatchScreen() {
           lastMv = rebuilt.move(san);
         }
         if (lastMv) {
+          const now = Date.now();
+          moveTimesRef.current.push(Math.max(100, now - lastTurnAtRef.current));
+          lastTurnAtRef.current = now;
+          setReviewPlyIndex(null);
           chessRef.current = rebuilt;
           setFen(rebuilt.fen());
           setMovesSan(rebuilt.history());
@@ -793,17 +920,32 @@ export function MatchScreen() {
   }, [searchingOnline, myColor, firestoreMatchId]);
 
   const handlePlayerMove = (from: string, to: string, promotion?: 'q' | 'r' | 'b' | 'n') => {
-    if (gameEndedRef.current || searchingOnline) return;
+    if (gameEndedRef.current || searchingOnline || trainerPaused) return;
     const c = chessRef.current;
     if (c.turn() !== myColor) return;
 
+    const fenBefore = c.fen();
     try {
       const move = c.move({ from, to, promotion: promotion || 'q' });
       if (!move) return;
+      const now = Date.now();
+      moveTimesRef.current.push(Math.max(100, now - lastTurnAtRef.current));
+      lastTurnAtRef.current = now;
+      setReviewPlyIndex(null);
       setFen(c.fen());
       setMovesSan(c.history());
       setLastMove({ from: move.from, to: move.to });
       triggerMoveEffects(move, c);
+
+      if (isTrainerMode && !c.isGameOver()) {
+        const fb = evaluateJohnyTrainerMove(fenBefore, move.san, c.fen(), myColor);
+        setJohnyFeedback(fb);
+        if (fb?.shouldPauseForUndo) {
+          setTrainerPaused(true);
+        }
+      } else {
+        setJohnyFeedback(null);
+      }
 
       if (move.color === 'w') setWhiteTimeMs((t) => t + incMs);
       else setBlackTimeMs((t) => t + incMs);
@@ -907,6 +1049,36 @@ export function MatchScreen() {
   const bottomClock = topIsBlack ? whiteTimeMs : blackTimeMs;
   const currentTurn = chessRef.current.turn();
 
+  // Compute displayed FEN / lastMove when player steps back/forward to review live game moves!
+  const reviewedState = useMemo(() => {
+    if (reviewPlyIndex === null || movesSan.length === 0) {
+      return { boardFen: fen, boardLastMove: lastMove };
+    }
+    const target = Math.max(-1, Math.min(movesSan.length - 1, reviewPlyIndex));
+    const c = new Chess();
+    let mv: Move | null = null;
+    for (let i = 0; i <= target; i++) {
+      mv = c.move(movesSan[i]);
+    }
+    return {
+      boardFen: c.fen(),
+      boardLastMove: mv ? { from: mv.from, to: mv.to } : null,
+    };
+  }, [reviewPlyIndex, movesSan, fen, lastMove]);
+
+  const capturedInfo = useMemo(
+    () => computeCapturedPieces(reviewedState.boardFen),
+    [reviewedState.boardFen]
+  );
+  const topColorSide: 'w' | 'b' = topIsBlack ? 'b' : 'w';
+  const bottomColorSide: 'w' | 'b' = topIsBlack ? 'w' : 'b';
+  const topCapturedList = topColorSide === 'w' ? capturedInfo.capturedByWhite : capturedInfo.capturedByBlack;
+  const bottomCapturedList = bottomColorSide === 'w' ? capturedInfo.capturedByWhite : capturedInfo.capturedByBlack;
+  const topCapturedPieceColor: 'w' | 'b' = topColorSide === 'w' ? 'b' : 'w';
+  const bottomCapturedPieceColor: 'w' | 'b' = bottomColorSide === 'w' ? 'b' : 'w';
+  const topMaterialEdge = topColorSide === 'w' ? capturedInfo.whiteLead : -capturedInfo.whiteLead;
+  const bottomMaterialEdge = bottomColorSide === 'w' ? capturedInfo.whiteLead : -capturedInfo.whiteLead;
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: palette.bg }]}>
       {/* Header Bar */}
@@ -922,6 +1094,8 @@ export function MatchScreen() {
           <Text style={[styles.headerTitle, { color: palette.text }]}>
             {isPlacementTest
               ? 'Placement Test Match'
+              : isTrainerMode
+              ? 'Johny the GM Trainer'
               : isBotActive
               ? 'Bot Arena'
               : 'Rated Match'}{' '}
@@ -1033,6 +1207,101 @@ export function MatchScreen() {
         </View>
       )}
 
+      {isTrainerMode && johnyFeedback && !searchingOnline && !gameOverState && (
+        <View
+          style={[
+            styles.testBanner,
+            {
+              backgroundColor:
+                johnyFeedback.tone === 'danger'
+                  ? 'rgba(239, 68, 68, 0.16)'
+                  : johnyFeedback.tone === 'warning'
+                  ? 'rgba(245, 158, 11, 0.16)'
+                  : 'rgba(34, 197, 94, 0.14)',
+              borderColor:
+                johnyFeedback.tone === 'danger'
+                  ? '#EF4444'
+                  : johnyFeedback.tone === 'warning'
+                  ? '#F59E0B'
+                  : '#22C55E',
+              flexDirection: 'column',
+              alignItems: 'stretch',
+              gap: 6,
+            },
+          ]}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Ionicons
+              name="school"
+              size={16}
+              color={
+                johnyFeedback.tone === 'danger'
+                  ? '#EF4444'
+                  : johnyFeedback.tone === 'warning'
+                  ? '#F59E0B'
+                  : '#22C55E'
+              }
+            />
+            <Text
+              style={{
+                color: palette.text,
+                fontSize: 12,
+                fontWeight: '900',
+                flex: 1,
+              }}
+            >
+              {johnyFeedback.title}
+            </Text>
+          </View>
+          <Text style={{ color: palette.textMuted, fontSize: 12, lineHeight: 17 }}>
+            {johnyFeedback.message}
+          </Text>
+          {trainerPaused && (
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
+              <Pressable
+                onPress={() => {
+                  const c = chessRef.current;
+                  c.undo();
+                  setFen(c.fen());
+                  const hist = c.history();
+                  setMovesSan(hist);
+                  const verbose = c.history({ verbose: true });
+                  const last = verbose[verbose.length - 1];
+                  setLastMove(last ? { from: last.from, to: last.to } : null);
+                  setTrainerPaused(false);
+                  setJohnyFeedback(null);
+                }}
+                style={{
+                  flex: 1,
+                  backgroundColor: '#22C55E',
+                  borderRadius: 9,
+                  paddingVertical: 7,
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ color: '#052E16', fontWeight: '900', fontSize: 12 }}>
+                  ↩️ Undo & Rethink
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setTrainerPaused(false)}
+                style={{
+                  paddingHorizontal: 14,
+                  backgroundColor: palette.bgElevated,
+                  borderRadius: 9,
+                  paddingVertical: 7,
+                  borderWidth: 1,
+                  borderColor: palette.cardBorder,
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ color: palette.text, fontWeight: '800', fontSize: 12 }}>Continue</Text>
+              </Pressable>
+            </View>
+          )}
+        </View>
+      )}
+
       {/* Searching Overlay */}
       {searchingOnline ? (
         <View style={styles.searchWrap}>
@@ -1073,7 +1342,7 @@ export function MatchScreen() {
         </View>
       ) : (
         <View style={styles.arena}>
-          {/* Top Player Card */}
+          {/* Top Player Card (with Captured Pieces & Advantage) */}
           <View style={[styles.playerRow, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}>
             <View style={styles.avatar}>
               <Ionicons name={isBotActive ? 'hardware-chip' : 'person'} size={18} color={palette.primary} />
@@ -1082,7 +1351,17 @@ export function MatchScreen() {
               <Text style={[styles.playerName, { color: palette.text }]} numberOfLines={1}>
                 {opponentName}
               </Text>
-              <Text style={{ color: palette.textMuted, fontSize: 11 }}>{opponentElo} Elo</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 2, marginTop: 1 }}>
+                <Text style={{ color: palette.textMuted, fontSize: 11, marginRight: 4 }}>{opponentElo} Elo</Text>
+                {topCapturedList.map((pt, idx) => (
+                  <ChessPieceSvg key={`tc_${idx}`} type={pt} color={topCapturedPieceColor} size={14} styleId={pieceStyle} />
+                ))}
+                {topMaterialEdge > 0 && (
+                  <Text style={{ color: palette.primary, fontSize: 10.5, fontWeight: '900', marginLeft: 3 }}>
+                    +{topMaterialEdge}
+                  </Text>
+                )}
+              </View>
             </View>
             <View style={[styles.clockBox, { backgroundColor: palette.bgElevated }]}>
               <Text style={[styles.clockText, { color: palette.text }]}>{formatClock(topClock)}</Text>
@@ -1095,18 +1374,18 @@ export function MatchScreen() {
               <EvaluationBar evalCp={evalCp} mateIn={mateIn} flipped={flipped} height={boardSize} />
             )}
             <ChessBoardView
-              fen={fen}
+              fen={reviewedState.boardFen}
               boardSize={boardSize}
               flipped={flipped}
-              interactive={!gameOverState}
+              interactive={!gameOverState && reviewPlyIndex === null}
               playerColor={myColor}
-              lastMove={lastMove}
-              hitEffect={hitEffect}
+              lastMove={reviewedState.boardLastMove}
+              hitEffect={reviewPlyIndex === null ? hitEffect : null}
               onMove={handlePlayerMove}
             />
           </View>
 
-          {/* Bottom Player Card */}
+          {/* Bottom Player Card (with Captured Pieces & Advantage) */}
           <View style={[styles.playerRow, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}>
             <View style={styles.avatar}>
               <Ionicons name="person" size={18} color={palette.accent} />
@@ -1115,33 +1394,103 @@ export function MatchScreen() {
               <Text style={[styles.playerName, { color: palette.text }]} numberOfLines={1}>
                 {userProfile?.username || 'You'}
               </Text>
-              <Text style={{ color: palette.textMuted, fontSize: 11 }}>{userProfile?.elo || 400} Elo</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 2, marginTop: 1 }}>
+                <Text style={{ color: palette.textMuted, fontSize: 11, marginRight: 4 }}>{userProfile?.elo || 400} Elo</Text>
+                {bottomCapturedList.map((pt, idx) => (
+                  <ChessPieceSvg key={`bc_${idx}`} type={pt} color={bottomCapturedPieceColor} size={14} styleId={pieceStyle} />
+                ))}
+                {bottomMaterialEdge > 0 && (
+                  <Text style={{ color: palette.primary, fontSize: 10.5, fontWeight: '900', marginLeft: 3 }}>
+                    +{bottomMaterialEdge}
+                  </Text>
+                )}
+              </View>
             </View>
             <View style={[styles.clockBox, { backgroundColor: palette.bgElevated }]}>
               <Text style={[styles.clockText, { color: palette.text }]}>{formatClock(bottomClock)}</Text>
             </View>
           </View>
 
-          {/* Move Ribbon */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={[styles.moveRibbon, { backgroundColor: palette.card }]}
-            contentContainerStyle={{ alignItems: 'center', paddingHorizontal: 10, gap: 8 }}
-          >
-            {movesSan.length === 0 ? (
-              <Text style={{ color: palette.textMuted, fontSize: 12 }}>
-                Tap any piece to make your first move
-              </Text>
-            ) : (
-              movesSan.map((san, idx) => (
-                <Text key={`${idx}_${san}`} style={{ color: palette.text, fontSize: 12, fontWeight: '700' }}>
-                  {idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}. ` : ''}
-                  {san}
+          {/* Interactive Move Ribbon + Back/Forward Live Review */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, width: '100%' }}>
+            <Pressable
+              onPress={() => {
+                if (movesSan.length === 0) return;
+                setReviewPlyIndex((prev) =>
+                  prev === null ? Math.max(-1, movesSan.length - 2) : Math.max(-1, prev - 1)
+                );
+              }}
+              style={[styles.iconBtn, { backgroundColor: palette.card, borderRadius: 10, paddingHorizontal: 8 }]}
+            >
+              <Ionicons name="chevron-back" size={16} color={palette.text} />
+            </Pressable>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={[styles.moveRibbon, { flex: 1, backgroundColor: palette.card }]}
+              contentContainerStyle={{ alignItems: 'center', paddingHorizontal: 10, gap: 6 }}
+            >
+              {movesSan.length === 0 ? (
+                <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                  Tap any piece to make your first move
                 </Text>
-              ))
+              ) : (
+                movesSan.map((san, idx) => {
+                  const isActivePly =
+                    reviewPlyIndex === idx || (reviewPlyIndex === null && idx === movesSan.length - 1);
+                  return (
+                    <Pressable
+                      key={`${idx}_${san}`}
+                      onPress={() => setReviewPlyIndex(idx === movesSan.length - 1 ? null : idx)}
+                      style={{
+                        paddingHorizontal: 5,
+                        paddingVertical: 2,
+                        borderRadius: 6,
+                        backgroundColor: isActivePly ? `${palette.primary}30` : 'transparent',
+                      }}
+                    >
+                      <Text
+                        style={{
+                          color: isActivePly ? palette.primary : palette.text,
+                          fontSize: 12,
+                          fontWeight: isActivePly ? '900' : '700',
+                        }}
+                      >
+                        {idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}. ` : ''}
+                        {san}
+                      </Text>
+                    </Pressable>
+                  );
+                })
+              )}
+            </ScrollView>
+
+            <Pressable
+              onPress={() => {
+                if (reviewPlyIndex === null) return;
+                if (reviewPlyIndex >= movesSan.length - 2) setReviewPlyIndex(null);
+                else setReviewPlyIndex(reviewPlyIndex + 1);
+              }}
+              style={[styles.iconBtn, { backgroundColor: palette.card, borderRadius: 10, paddingHorizontal: 8 }]}
+            >
+              <Ionicons name="chevron-forward" size={16} color={palette.text} />
+            </Pressable>
+
+            {reviewPlyIndex !== null && (
+              <Pressable
+                onPress={() => setReviewPlyIndex(null)}
+                style={{
+                  backgroundColor: palette.primary,
+                  borderRadius: 10,
+                  paddingHorizontal: 9,
+                  paddingVertical: 7,
+                }}
+              >
+                <Text style={{ color: palette.primaryText, fontSize: 11, fontWeight: '900' }}>Live</Text>
+              </Pressable>
             )}
-          </ScrollView>
+          </View>
 
           {/* Match Controls */}
           <View style={styles.controlsRow}>

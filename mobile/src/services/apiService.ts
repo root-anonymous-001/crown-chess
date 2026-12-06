@@ -273,12 +273,14 @@ async function ensureServerReachableQuick(overrideUrl?: string): Promise<boolean
 
 export async function analyzeFullMatch(
   movesSan: string[],
-  overrideUrl?: string
+  overrideUrl?: string,
+  playerColor: 'w' | 'b' = 'w',
+  opponentName = 'Opponent'
 ): Promise<{
   whiteAccuracy: number;
   blackAccuracy: number;
   moves: AnalyzedMove[];
-  engineSource: 'stockfish+ollama' | 'on-device';
+  engineSource: 'stockfish+gemini' | 'on-device';
 }> {
   const online = await ensureServerReachableQuick(overrideUrl);
   if (online) {
@@ -288,15 +290,19 @@ export async function analyzeFullMatch(
         whiteAccuracy: number;
         blackAccuracy: number;
         moves: AnalyzedMove[];
-      }>(`${base}/api/analyze-match`, { moves: movesSan, enrichWithOllama: true }, 45000);
+      }>(
+        `${base}/api/analyze-match`,
+        { moves: movesSan, playerColor, opponentName, enrichWithOllama: true },
+        45000
+      );
       if (Array.isArray(data.moves) && data.moves.length > 0) {
-        return { ...data, engineSource: 'stockfish+ollama' };
+        return { ...data, engineSource: 'stockfish+gemini' };
       }
     } catch {
       lastServerFailAt = Date.now();
     }
   }
-  const local = analyzeMatchLocally(movesSan);
+  const local = analyzeMatchLocally(movesSan, playerColor);
   return { ...local, engineSource: 'on-device' };
 }
 
