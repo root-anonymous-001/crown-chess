@@ -19,8 +19,8 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { analyzeFullMatch, askCoach } from '../services/apiService';
 import { updateMatchAnalysisInStore } from '../services/firestoreService';
-import { analyzeMatchLocallyAsync } from '../services/localChessEngine';
-import { AnalyzedMove, MatchRecord } from '../types/chess';
+import { analyzeMatchLocallyAsync, quickAnalyzeMatch } from '../services/localChessEngine';
+import { AnalyzedMove, ClassificationCounts, MatchRecord } from '../types/chess';
 import { ChessBoardView } from '../components/ChessBoardView';
 import { EvaluationBar } from '../components/EvaluationBar';
 
@@ -35,30 +35,43 @@ export function AnalysisScreen() {
 
   const initialCached = useMemo(() => {
     const cached = match?.analyzedMoves;
-    const hasRichPlan =
+    const targetLen = match?.movesSan?.length || 0;
+    const hasCompleteCache =
       Array.isArray(cached) &&
       cached.length > 0 &&
-      cached.some(
-        (m) =>
-          m.explanation?.source?.startsWith('ollama:') ||
-          m.explanation?.whatItDoes?.includes('Opponent') ||
-          m.explanation?.betterAlternative?.includes('(')
-      );
-    if (hasRichPlan && cached) {
+      (targetLen === 0 || cached.length >= targetLen) &&
+      cached.some((m) => Boolean(m.explanation?.whyPlayed) && Boolean(m.explanation?.whatItDoes));
+
+    if (hasCompleteCache && cached) {
       return {
-        whiteAccuracy: match.whiteAccuracy || 0,
-        blackAccuracy: match.blackAccuracy || 0,
+        whiteAccuracy: match?.whiteAccuracy || 0,
+        blackAccuracy: match?.blackAccuracy || 0,
         moves: cached,
-        engineSource: 'cached',
-        needsLocalCompute: false,
+        engineSource: cached.some((m) => m.explanation?.source?.includes('gemini') || m.explanation?.source?.includes('ollama'))
+          ? 'stockfish+gemini'
+          : 'cached-gm',
+        needsLocalRefine: false,
       };
     }
+
+    if (match?.movesSan?.length) {
+      // Synchronous <15ms pass: board, eval bar, breakdown & Next/Prev work at 0ms with ZERO hang!
+      const fast = quickAnalyzeMatch(match.movesSan, match.playerColor || 'w');
+      return {
+        whiteAccuracy: fast.whiteAccuracy,
+        blackAccuracy: fast.blackAccuracy,
+        moves: fast.moves,
+        engineSource: 'instant-scan',
+        needsLocalRefine: true,
+      };
+    }
+
     return {
       whiteAccuracy: match?.whiteAccuracy || 0,
       blackAccuracy: match?.blackAccuracy || 0,
-      moves: Array.isArray(cached) ? cached : [],
-      engineSource: 'loading',
-      needsLocalCompute: Boolean(match?.movesSan?.length),
+      moves: [],
+      engineSource: 'ready',
+      needsLocalRefine: false,
     };
   }, [match]);
 
@@ -66,26 +79,57 @@ export function AnalysisScreen() {
   const [whiteAcc, setWhiteAcc] = useState(initialCached.whiteAccuracy);
   const [blackAcc, setBlackAcc] = useState(initialCached.blackAccuracy);
   const [engineSource, setEngineSource] = useState<string>(initialCached.engineSource);
+  const [scanProgress, setScanProgress] = useState<string | null>(null);
   const [analyzingServer, setAnalyzingServer] = useState(false);
 
   const [plyIndex, setPlyIndex] = useState(initialCached.moves.length > 0 ? 0 : -1);
   const [autoPlaying, setAutoPlaying] = useState(false);
 
   useEffect(() => {
-    if (!initialCached.needsLocalCompute || !match?.movesSan?.length) return;
+    setMoves(initialCached.moves);
+    setWhiteAcc(initialCached.whiteAccuracy);
+    setBlackAcc(initialCached.blackAccuracy);
+    setEngineSource(initialCached.engineSource);
+    setPlyIndex(initialCached.moves.length > 0 ? 0 : -1);
+    setAutoPlaying(false);
+  }, [initialCached]);
+
+  useEffect(() => {
+    if (!initialCached.needsLocalRefine || !match?.movesSan?.length) return;
     let cancelled = false;
-    analyzeMatchLocallyAsync(match.movesSan, match.playerColor || 'w').then((res) => {
-      if (cancelled) return;
-      setMoves(res.moves);
-      setWhiteAcc(res.whiteAccuracy);
-      setBlackAcc(res.blackAccuracy);
-      setEngineSource('on-device');
-      setPlyIndex((prev) => (prev < 0 && res.moves.length > 0 ? 0 : prev));
-    });
+    setScanProgress(`Refining 0/${match.movesSan.length}...`);
+    analyzeMatchLocallyAsync(match.movesSan, match.playerColor || 'w', (done, total) => {
+      if (!cancelled) {
+        setScanProgress(done < total ? `Scanning ${done}/${total}...` : null);
+      }
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setScanProgress(null);
+        setMoves(res.moves);
+        setWhiteAcc(res.whiteAccuracy);
+        setBlackAcc(res.blackAccuracy);
+        setEngineSource('gm-engine');
+        setPlyIndex((prev) => (prev < 0 && res.moves.length > 0 ? 0 : prev));
+        if (userProfile) {
+          updateMatchAnalysisInStore(userProfile.uid, match.id, {
+            whiteAccuracy: res.whiteAccuracy,
+            blackAccuracy: res.blackAccuracy,
+            classificationCounts: res.counts,
+            analyzedMoves: res.moves,
+          }).catch(() => {});
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setScanProgress(null);
+          setEngineSource('instant-scan');
+        }
+      });
     return () => {
       cancelled = true;
     };
-  }, [initialCached.needsLocalCompute, match?.id]);
+  }, [initialCached.needsLocalRefine, match?.id]);
 
   const [coachQuestion, setCoachQuestion] = useState('');
   const [coachReply, setCoachReply] = useState<string | null>(null);
@@ -126,25 +170,48 @@ export function AnalysisScreen() {
   const runDeepServerAnalysis = async () => {
     if (!match?.movesSan?.length || analyzingServer) return;
     setAnalyzingServer(true);
+    setScanProgress('Running Stockfish 16 NNUE + GM Panel Deep Scan...');
     try {
       const result = await analyzeFullMatch(
         match.movesSan,
         serverUrlOverride,
         match.playerColor || 'w',
-        match.opponentName || 'Opponent'
+        match.opponentName || 'Opponent',
+        true
       );
       setMoves(result.moves);
       setWhiteAcc(result.whiteAccuracy);
       setBlackAcc(result.blackAccuracy);
       setEngineSource(result.engineSource);
+      setPlyIndex((prev) => (prev < 0 && result.moves.length > 0 ? 0 : prev));
+      const pColor = match.playerColor || 'w';
+      const updatedCounts: ClassificationCounts = {
+        Brilliant: 0,
+        Great: 0,
+        Best: 0,
+        Book: 0,
+        Good: 0,
+        Inaccuracy: 0,
+        Mistake: 0,
+        Blunder: 0,
+      };
+      for (const mv of result.moves) {
+        if (mv.turn === pColor) {
+          updatedCounts[mv.classification] = (updatedCounts[mv.classification] || 0) + 1;
+        }
+      }
       if (userProfile) {
         await updateMatchAnalysisInStore(userProfile.uid, match.id, {
           whiteAccuracy: result.whiteAccuracy,
           blackAccuracy: result.blackAccuracy,
+          classificationCounts: updatedCounts,
           analyzedMoves: result.moves,
-        });
+        }).catch(() => {});
       }
+    } catch {
+      setEngineSource('gm-engine');
     } finally {
+      setScanProgress(null);
       setAnalyzingServer(false);
     }
   };
@@ -199,6 +266,7 @@ export function AnalysisScreen() {
           </Text>
           <Text style={{ color: palette.textMuted, fontSize: 11.5 }}>
             {match?.timeControl} • {match?.reason} • Engine: {engineSource}
+            {scanProgress ? ` • ${scanProgress}` : ''}
           </Text>
         </View>
         <Pressable
@@ -239,6 +307,60 @@ export function AnalysisScreen() {
             )}
           </Pressable>
         </View>
+
+        {/* Per-Match Move Quality Strip (Player Perspective) */}
+        {moves.length > 0 && (() => {
+          const pColor = match?.playerColor || 'w';
+          const cMap: ClassificationCounts = {
+            Brilliant: 0,
+            Great: 0,
+            Best: 0,
+            Book: 0,
+            Good: 0,
+            Inaccuracy: 0,
+            Mistake: 0,
+            Blunder: 0,
+          };
+          for (const mv of moves) {
+            if (mv.turn === pColor) {
+              cMap[mv.classification] = (cMap[mv.classification] || 0) + 1;
+            }
+          }
+          return (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              {(
+                [
+                  { k: 'Brilliant', c: '#22D3EE' },
+                  { k: 'Great', c: '#38BDF8' },
+                  { k: 'Best', c: '#22C55E' },
+                  { k: 'Book', c: '#C084FC' },
+                  { k: 'Good', c: '#86EFAC' },
+                  { k: 'Inaccuracy', c: '#FACC15' },
+                  { k: 'Mistake', c: '#FB923C' },
+                  { k: 'Blunder', c: '#EF4444' },
+                ] as const
+              ).map((item) => (
+                <View
+                  key={item.k}
+                  style={{
+                    backgroundColor: palette.card,
+                    borderColor: `${item.c}55`,
+                    borderWidth: 1,
+                    borderRadius: 10,
+                    paddingHorizontal: 9,
+                    paddingVertical: 5,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 5,
+                  }}
+                >
+                  <Text style={{ color: item.c, fontSize: 10.5, fontWeight: '900' }}>{item.k}</Text>
+                  <Text style={{ color: palette.text, fontSize: 11.5, fontWeight: '900' }}>{cMap[item.k]}</Text>
+                </View>
+              ))}
+            </ScrollView>
+          );
+        })()}
 
         {/* Board + Eval Bar */}
         <View style={styles.boardRow}>

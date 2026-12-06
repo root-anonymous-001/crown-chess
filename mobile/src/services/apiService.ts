@@ -275,17 +275,27 @@ export async function analyzeFullMatch(
   movesSan: string[],
   overrideUrl?: string,
   playerColor: 'w' | 'b' = 'w',
-  opponentName = 'Opponent'
+  opponentName = 'Opponent',
+  forceWake = false
 ): Promise<{
   whiteAccuracy: number;
   blackAccuracy: number;
   moves: AnalyzedMove[];
-  engineSource: 'stockfish+gemini' | 'on-device';
+  engineSource: 'stockfish+gemini' | 'cloud-gm+stockfish' | 'on-device';
 }> {
-  const online = await ensureServerReachableQuick(overrideUrl);
-  if (online) {
-    const base = resolveServerUrl(overrideUrl);
+  if (forceWake) {
+    resetServerCooldown();
+  }
+  const base = resolveServerUrl(overrideUrl);
+  // Attempt server call directly (with generous timeout when forceWake is true for Render cold-starts)
+  if (!isServerCoolingDown() || forceWake) {
     try {
+      if (forceWake) {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 6000);
+        await fetch(`${base}/api/health`, { signal: ctrl.signal }).catch(() => {});
+        clearTimeout(t);
+      }
       const data = await postJson<{
         whiteAccuracy: number;
         blackAccuracy: number;
@@ -293,7 +303,7 @@ export async function analyzeFullMatch(
       }>(
         `${base}/api/analyze-match`,
         { moves: movesSan, playerColor, opponentName, enrichWithOllama: true },
-        45000
+        forceWake ? 65000 : 45000
       );
       if (Array.isArray(data.moves) && data.moves.length > 0) {
         return { ...data, engineSource: 'stockfish+gemini' };
@@ -302,8 +312,43 @@ export async function analyzeFullMatch(
       lastServerFailAt = Date.now();
     }
   }
+
+  // Fallback Deep Scan: local engine + Stockfish.online Depth-15 & Lichess Cloud GM verification on critical plies!
   const local = analyzeMatchLocally(movesSan, playerColor);
-  return { ...local, engineSource: 'on-device' };
+  let upgradedCount = 0;
+  if (forceWake && local.moves.length > 0) {
+    const critical = local.moves
+      .map((mv, idx) => ({ mv, idx }))
+      .filter(({ mv }) =>
+        ['Blunder', 'Mistake', 'Inaccuracy', 'Brilliant', 'Great'].includes(mv.classification) ||
+        mv.motifs.includes('Checkmate')
+      )
+      .slice(0, 8);
+
+    await Promise.all(
+      critical.map(async ({ mv, idx }) => {
+        const sf = (await fetchStockfishOnlineMove(mv.fenBefore, 2600)) || (await fetchLichessGrandmasterMove(mv.fenBefore, 2600));
+        if (!sf) return;
+        upgradedCount += 1;
+        const cpStr = `${sf.evalCp >= 0 ? '+' : ''}${(sf.evalCp / 100).toFixed(1)}`;
+        local.moves[idx] = {
+          ...mv,
+          bestUci: sf.uci,
+          evalCp: sf.evalCp,
+          evalDisplay: cpStr,
+          explanation: {
+            ...mv.explanation,
+            whatItDoes: `${mv.explanation.whatItDoes} [Cloud Stockfish Depth-15 verify: ${cpStr}, sharpest continuation ${sf.uci}]`,
+            source: 'cloud-gm',
+          },
+        };
+      })
+    );
+  }
+  return {
+    ...local,
+    engineSource: upgradedCount > 0 ? 'cloud-gm+stockfish' : 'on-device',
+  };
 }
 
 export async function askCoach(

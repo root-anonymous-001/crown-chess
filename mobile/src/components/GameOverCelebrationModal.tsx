@@ -259,37 +259,58 @@ export function GameOverCelebrationModal({
               )}
             </View>
 
-            {/* Chess.com Style Move Quality Breakdown (Brilliant, Great, Best, Inaccuracy, Mistake, Blunder) */}
-            {savedMatch?.classificationCounts && (
-              <View style={styles.breakdownGrid}>
-                {(
-                  [
-                    { key: 'Brilliant', label: '!! Brilliant', color: '#22D3EE' },
-                    { key: 'Great', label: '! Great', color: '#38BDF8' },
-                    { key: 'Best', label: '★ Best', color: '#22C55E' },
-                    { key: 'Good', label: '✓ Good', color: '#86EFAC' },
-                    { key: 'Inaccuracy', label: '?! Inacc', color: '#FACC15' },
-                    { key: 'Mistake', label: '? Mistake', color: '#FB923C' },
-                    { key: 'Blunder', label: '?? Blunder', color: '#EF4444' },
-                  ] as const
-                ).map((item) => (
-                  <View
-                    key={item.key}
-                    style={[
-                      styles.breakdownChip,
-                      { backgroundColor: palette.bgElevated, borderColor: `${item.color}44` },
-                    ]}
-                  >
-                    <Text style={{ color: item.color, fontSize: 10.5, fontWeight: '900' }}>
-                      {item.label}
-                    </Text>
-                    <Text style={{ color: palette.text, fontSize: 13, fontWeight: '900' }}>
-                      {savedMatch.classificationCounts?.[item.key] ?? 0}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            )}
+            {/* Chess.com Style Move Quality Breakdown (Brilliant, Great, Best, Book, Good, Inaccuracy, Mistake, Blunder) */}
+            {!isAborted && (savedMatch?.classificationCounts || (savedMatch?.analyzedMoves?.length || 0) > 0) && (() => {
+              const countsMap = savedMatch?.classificationCounts || {
+                Brilliant: 0,
+                Great: 0,
+                Best: 0,
+                Book: 0,
+                Good: 0,
+                Inaccuracy: 0,
+                Mistake: 0,
+                Blunder: 0,
+              };
+              if (!savedMatch?.classificationCounts && Array.isArray(savedMatch?.analyzedMoves)) {
+                const pCol = savedMatch.playerColor || 'w';
+                for (const mv of savedMatch.analyzedMoves) {
+                  if (mv.turn === pCol && mv.classification in countsMap) {
+                    countsMap[mv.classification as keyof typeof countsMap] += 1;
+                  }
+                }
+              }
+              return (
+                <View style={styles.breakdownGrid}>
+                  {(
+                    [
+                      { key: 'Brilliant', label: '!! Brilliant', color: '#22D3EE' },
+                      { key: 'Great', label: '! Great', color: '#38BDF8' },
+                      { key: 'Best', label: '★ Best', color: '#22C55E' },
+                      { key: 'Book', label: '📖 Book', color: '#C084FC' },
+                      { key: 'Good', label: '✓ Good', color: '#86EFAC' },
+                      { key: 'Inaccuracy', label: '?! Inacc', color: '#FACC15' },
+                      { key: 'Mistake', label: '? Mistake', color: '#FB923C' },
+                      { key: 'Blunder', label: '?? Blunder', color: '#EF4444' },
+                    ] as const
+                  ).map((item) => (
+                    <View
+                      key={item.key}
+                      style={[
+                        styles.breakdownChip,
+                        { backgroundColor: palette.bgElevated, borderColor: `${item.color}44` },
+                      ]}
+                    >
+                      <Text style={{ color: item.color, fontSize: 10.5, fontWeight: '900' }}>
+                        {item.label}
+                      </Text>
+                      <Text style={{ color: palette.text, fontSize: 13, fontWeight: '900' }}>
+                        {countsMap[item.key] ?? 0}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              );
+            })()}
 
             {placementResult && (
               <View

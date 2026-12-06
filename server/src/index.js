@@ -337,21 +337,26 @@ app.post('/api/analyze-match', async (req, res) => {
           )
           .slice(0, 12);
 
-        for (const { item, idx } of keyIndices) {
-          analysis[idx].explanation = await explainMoveWithOllama({
-            fenBefore: item.fenBefore,
-            playedSan: item.san,
-            bestSan: item.bestSan,
-            classification: item.classification,
-            evalDisplay: item.evalDisplay,
-            motifs: item.motifs,
-            oppPlan: item.explanation.whatItDoes,
-            bestPvLine: item.bestPv || [],
-            fallback: item.explanation,
-            isUserMove: item.turn === playerColor,
-            playerColor,
-            opponentName,
-          });
+        for (let b = 0; b < keyIndices.length; b += 4) {
+          const chunk = keyIndices.slice(b, b + 4);
+          await Promise.all(
+            chunk.map(async ({ item, idx }) => {
+              analysis[idx].explanation = await explainMoveWithOllama({
+                fenBefore: item.fenBefore,
+                playedSan: item.san,
+                bestSan: item.bestSan,
+                classification: item.classification,
+                evalDisplay: item.evalDisplay,
+                motifs: item.motifs,
+                oppPlan: item.explanation.whatItDoes,
+                bestPvLine: item.bestPv || [],
+                fallback: item.explanation,
+                isUserMove: item.turn === playerColor,
+                playerColor,
+                opponentName,
+              });
+            })
+          );
         }
       }
     }

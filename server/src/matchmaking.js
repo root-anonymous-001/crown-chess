@@ -238,6 +238,19 @@ function registerMatchmaking(io) {
       });
     });
 
+    // In-Game Real-Time Text Chat Relay
+    socket.on('match:chat', ({ id, matchId, senderUid, senderName, text, createdAt }) => {
+      if (!matchId || !text) return;
+      socket.to(`match:${matchId}`).emit('match:chatted', {
+        id: id || `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        matchId,
+        senderUid,
+        senderName,
+        text: String(text).slice(0, 400),
+        createdAt: createdAt || Date.now(),
+      });
+    });
+
     // Real-time Voice Chat Request + WebRTC Signaling
     socket.on('voice:request', ({ matchId, fromUid, fromName }) => {
       socket.to(`match:${matchId}`).emit('voice:requested', { matchId, fromUid, fromName });

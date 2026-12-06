@@ -382,7 +382,7 @@ export async function saveMatchAndUpdateStats(
   await AsyncStorage.setItem(`${LOCAL_PROFILE_KEY}${profile.uid}`, JSON.stringify(updatedProfile));
   const rawList = await AsyncStorage.getItem(`${LOCAL_MATCHES_KEY}${profile.uid}`);
   const existing: MatchRecord[] = rawList ? JSON.parse(rawList) : [];
-  const next30 = [savedMatch, ...existing].slice(0, 30);
+  const next30 = [savedMatch, ...existing].slice(0, 100);
   await AsyncStorage.setItem(`${LOCAL_MATCHES_KEY}${profile.uid}`, JSON.stringify(next30));
 
   if (brilliantMoments && brilliantMoments.length > 0) {
@@ -449,7 +449,7 @@ export async function fetchLast30Matches(uid: string): Promise<MatchRecord[]> {
       const q = query(
         collection(db, 'users', uid, 'matches'),
         orderBy('createdAt', 'desc'),
-        limit(30)
+        limit(100)
       );
       const snap = await getDocs(q);
       const rows = snap.docs.map((d) => d.data() as MatchRecord);
@@ -671,6 +671,21 @@ export interface OnlineMatchPlayer {
   avatarEmoji?: string;
 }
 
+export interface OnlineChatMessage {
+  id: string;
+  senderUid: string;
+  senderName: string;
+  text: string;
+  createdAt: number;
+}
+
+export interface OnlineVoiceSignalEntry {
+  id: string;
+  fromUid: string;
+  signal: unknown;
+  at: number;
+}
+
 export interface OnlineMatchDoc {
   matchId: string;
   timeControl: string;
@@ -692,6 +707,8 @@ export interface OnlineMatchDoc {
   voiceAcceptedBy?: string | null;
   voiceEndedAt?: number | null;
   voiceSignal?: { fromUid: string; signal: unknown; at: number } | null;
+  voiceSignals?: OnlineVoiceSignalEntry[];
+  chatMessages?: OnlineChatMessage[];
   updatedAt: number;
 }
 
@@ -902,11 +919,32 @@ export async function resignFirestoreOnlineMatch(matchId: string, resigningColor
 export async function updateFirestoreOnlineVoice(
   matchId: string,
   patch: Partial<
-    Pick<OnlineMatchDoc, 'voiceRequest' | 'voiceAcceptedBy' | 'voiceEndedAt' | 'voiceSignal'>
+    Pick<OnlineMatchDoc, 'voiceRequest' | 'voiceAcceptedBy' | 'voiceEndedAt' | 'voiceSignal' | 'voiceSignals'>
   >
 ) {
   await updateDoc(doc(db, 'online_matches', matchId), {
     ...patch,
+    updatedAt: Date.now(),
+  });
+}
+
+export async function pushFirestoreOnlineVoiceSignal(
+  matchId: string,
+  entry: OnlineVoiceSignalEntry
+) {
+  await updateDoc(doc(db, 'online_matches', matchId), {
+    voiceSignal: { fromUid: entry.fromUid, signal: entry.signal, at: entry.at },
+    voiceSignals: arrayUnion(entry),
+    updatedAt: Date.now(),
+  });
+}
+
+export async function sendFirestoreOnlineChat(
+  matchId: string,
+  msg: OnlineChatMessage
+) {
+  await updateDoc(doc(db, 'online_matches', matchId), {
+    chatMessages: arrayUnion(msg),
     updatedAt: Date.now(),
   });
 }

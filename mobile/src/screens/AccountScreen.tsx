@@ -13,11 +13,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { BOARD_THEMES, PIECE_STYLES } from '../config/constants';
+import { BOARD_THEMES, CLASSIFICATION_META, PIECE_STYLES } from '../config/constants';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { checkServerHealth, resolveServerUrl } from '../services/apiService';
 import { fetchLast30Matches, updateUserProfileDetails } from '../services/firestoreService';
+import { quickAnalyzeMatch } from '../services/localChessEngine';
 import { BoardThemeId, ClassificationCounts, MatchRecord, PieceStyleId, TimeCategory } from '../types/chess';
 import { ChessPieceSvg } from '../components/ChessPieceSvg';
 
@@ -56,6 +57,8 @@ export function AccountScreen() {
   const [allStatsOpen, setAllStatsOpen] = useState(false);
   const [matchHistory, setMatchHistory] = useState<MatchRecord[]>([]);
   const [loadingStats, setLoadingStats] = useState(false);
+  const [statsPeriod, setStatsPeriod] = useState<'7d' | '14d' | '30d' | 'all'>('all');
+  const [selectedStatMatch, setSelectedStatMatch] = useState<MatchRecord | null>(null);
 
   const [serverDraft, setServerDraft] = useState(serverUrlOverride || '');
   const [healthInfo, setHealthInfo] = useState<{
@@ -71,6 +74,7 @@ export function AccountScreen() {
   };
 
   const openAllStatsModal = async () => {
+    setSelectedStatMatch(null);
     setAllStatsOpen(true);
     if (!userProfile) return;
     setLoadingStats(true);
@@ -552,7 +556,10 @@ export function AccountScreen() {
       <Modal
         visible={allStatsOpen}
         animationType="slide"
-        onRequestClose={() => setAllStatsOpen(false)}
+        onRequestClose={() => {
+          if (selectedStatMatch) setSelectedStatMatch(null);
+          else setAllStatsOpen(false);
+        }}
       >
         <SafeAreaView style={[styles.container, { backgroundColor: palette.bg }]}>
           <View
@@ -566,168 +573,463 @@ export function AccountScreen() {
               borderBottomColor: palette.cardBorder,
             }}
           >
-            <Pressable onPress={() => setAllStatsOpen(false)} style={{ padding: 6 }}>
-              <Ionicons name="close" size={24} color={palette.text} />
+            <Pressable
+              onPress={() => {
+                if (selectedStatMatch) setSelectedStatMatch(null);
+                else setAllStatsOpen(false);
+              }}
+              style={{ padding: 6, flexDirection: 'row', alignItems: 'center', gap: 4 }}
+            >
+              <Ionicons name={selectedStatMatch ? 'chevron-back' : 'close'} size={24} color={palette.text} />
+              {selectedStatMatch && (
+                <Text style={{ color: palette.primary, fontWeight: '800', fontSize: 13 }}>All Stats</Text>
+              )}
             </Pressable>
             <Text style={{ color: palette.text, fontWeight: '900', fontSize: 16 }}>
-              All Career Stats 📊
+              {selectedStatMatch ? 'Match Stats & Records' : 'All Career Stats 📊'}
             </Text>
-            <View style={{ width: 32 }} />
+            <View style={{ width: 42 }} />
           </View>
 
-          {(() => {
-            const careerCounts: ClassificationCounts = {
-              Brilliant: 0,
-              Great: 0,
-              Best: 0,
-              Book: 0,
-              Good: 0,
-              Inaccuracy: 0,
-              Mistake: 0,
-              Blunder: 0,
-            };
-            let totalMoveMs = 0;
-            let totalTimedMoves = 0;
+          {selectedStatMatch ? (
+            (() => {
+              const sm = selectedStatMatch;
+              const smColor: 'w' | 'b' = sm.playerColor || 'w';
+              const quickRes =
+                sm.classificationCounts && Array.isArray(sm.analyzedMoves) && sm.analyzedMoves.length > 0
+                  ? null
+                  : sm.movesSan?.length
+                  ? quickAnalyzeMatch(sm.movesSan, smColor)
+                  : null;
+              const counts: ClassificationCounts = sm.classificationCounts ||
+                quickRes?.counts || {
+                  Brilliant: 0,
+                  Great: 0,
+                  Best: 0,
+                  Book: 0,
+                  Good: 0,
+                  Inaccuracy: 0,
+                  Mistake: 0,
+                  Blunder: 0,
+                };
+              const analyzedList =
+                Array.isArray(sm.analyzedMoves) && sm.analyzedMoves.length > 0
+                  ? sm.analyzedMoves
+                  : quickRes?.moves || [];
+              const times = Array.isArray(sm.moveTimesMs) ? sm.moveTimesMs.filter((t) => Number.isFinite(t) && t > 0) : [];
+              const avgSec = times.length ? (times.reduce((a, b) => a + b, 0) / times.length / 1000).toFixed(1) : '—';
+              const fastSec = times.length ? (Math.min(...times) / 1000).toFixed(1) : '—';
+              const slowSec = times.length ? (Math.max(...times) / 1000).toFixed(1) : '—';
+              const wAcc = sm.whiteAccuracy || quickRes?.whiteAccuracy || 0;
+              const bAcc = sm.blackAccuracy || quickRes?.blackAccuracy || 0;
+              const resBadgeColor =
+                sm.result === 'win' ? '#22C55E' : sm.result === 'loss' ? '#EF4444' : '#F59E0B';
+              const qualityMeta: { key: keyof ClassificationCounts; color: string }[] = [
+                { key: 'Brilliant', color: '#22D3EE' },
+                { key: 'Great', color: '#38BDF8' },
+                { key: 'Best', color: '#22C55E' },
+                { key: 'Book', color: '#C084FC' },
+                { key: 'Good', color: '#84CC16' },
+                { key: 'Inaccuracy', color: '#FACC15' },
+                { key: 'Mistake', color: '#FB923C' },
+                { key: 'Blunder', color: '#EF4444' },
+              ];
 
-            for (const m of matchHistory) {
-              if (Array.isArray(m.moveTimesMs) && m.moveTimesMs.length > 0) {
-                for (const ms of m.moveTimesMs) {
-                  if (Number.isFinite(ms) && ms > 0) {
-                    totalMoveMs += ms;
-                    totalTimedMoves += 1;
-                  }
-                }
-              }
-              if (m.classificationCounts) {
-                (Object.keys(careerCounts) as (keyof ClassificationCounts)[]).forEach((k) => {
-                  careerCounts[k] += Number(m.classificationCounts?.[k] || 0);
-                });
-              } else if (Array.isArray(m.analyzedMoves)) {
-                const wantWhite = (m.playerColor || 'w') === 'w';
-                for (const mv of m.analyzedMoves) {
-                  const isUser = wantWhite ? mv.ply % 2 === 1 : mv.ply % 2 === 0;
-                  if (!isUser) continue;
-                  if (mv.classification in careerCounts) {
-                    careerCounts[mv.classification as keyof ClassificationCounts] += 1;
-                  }
-                }
-              }
-            }
-
-            const avgThinkSec = totalTimedMoves > 0 ? (totalMoveMs / totalTimedMoves / 1000).toFixed(1) : '—';
-            const qualityMeta: { key: keyof ClassificationCounts; color: string }[] = [
-              { key: 'Brilliant', color: '#22D3EE' },
-              { key: 'Great', color: '#38BDF8' },
-              { key: 'Best', color: '#22C55E' },
-              { key: 'Book', color: '#C084FC' },
-              { key: 'Good', color: '#84CC16' },
-              { key: 'Inaccuracy', color: '#FACC15' },
-              { key: 'Mistake', color: '#FB923C' },
-              { key: 'Blunder', color: '#EF4444' },
-            ];
-
-            return (
-              <ScrollView contentContainerStyle={{ padding: 14, gap: 12, paddingBottom: 32 }}>
-                <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}>
-                  <Text style={{ color: palette.text, fontWeight: '900', fontSize: 15, marginBottom: 10 }}>
-                    Overall Performance ({total} Matches)
-                  </Text>
-                  <View style={styles.statGrid}>
-                    <View style={[styles.statBox, { backgroundColor: palette.bgElevated }]}>
-                      <Text style={{ color: '#22C55E', fontSize: 11, fontWeight: '700' }}>Wins</Text>
-                      <Text style={{ color: '#22C55E', fontSize: 18, fontWeight: '900' }}>
-                        {wins} ({pct(wins, total)})
+              return (
+                <ScrollView contentContainerStyle={{ padding: 14, gap: 12, paddingBottom: 34 }}>
+                  <View style={[styles.card, { backgroundColor: palette.card, borderColor: resBadgeColor }]}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Text style={{ color: resBadgeColor, fontWeight: '900', fontSize: 18 }}>
+                        {sm.result.toUpperCase()} • {sm.reason}
+                      </Text>
+                      <Text style={{ color: resBadgeColor, fontWeight: '900', fontSize: 16 }}>
+                        {sm.eloAfter} ({sm.eloDelta >= 0 ? `+${sm.eloDelta}` : sm.eloDelta})
                       </Text>
                     </View>
-                    <View style={[styles.statBox, { backgroundColor: palette.bgElevated }]}>
-                      <Text style={{ color: '#EF4444', fontSize: 11, fontWeight: '700' }}>Losses</Text>
-                      <Text style={{ color: '#EF4444', fontSize: 18, fontWeight: '900' }}>
-                        {losses} ({pct(losses, total)})
-                      </Text>
-                    </View>
-                    <View style={[styles.statBox, { backgroundColor: palette.bgElevated }]}>
-                      <Text style={{ color: '#F59E0B', fontSize: 11, fontWeight: '700' }}>Draws & Puzzles</Text>
-                      <Text style={{ color: '#F59E0B', fontSize: 17, fontWeight: '900' }}>
-                        {draws} D • {stats?.puzzlesSolved || 0} 🧩
-                      </Text>
-                    </View>
-                    <View style={[styles.statBox, { backgroundColor: palette.bgElevated }]}>
-                      <Text style={{ color: palette.accent, fontSize: 11, fontWeight: '700' }}>Avg Move Pace</Text>
-                      <Text style={{ color: palette.accent, fontSize: 18, fontWeight: '900' }}>
-                        {avgThinkSec === '—' ? '—' : `${avgThinkSec}s / move`}
-                      </Text>
-                    </View>
+                    <Text style={{ color: palette.text, fontWeight: '800', fontSize: 14, marginTop: 4 }}>
+                      vs {sm.opponentName} ({sm.opponentElo} Elo)
+                    </Text>
+                    <Text style={{ color: palette.textMuted, fontSize: 12, marginTop: 2 }}>
+                      Mode: {sm.mode.toUpperCase()} • {sm.timeControl} • {new Date(sm.createdAt).toLocaleString()}
+                    </Text>
                   </View>
-                </View>
 
-                <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}>
-                  <Text style={{ color: palette.text, fontWeight: '900', fontSize: 15, marginBottom: 4 }}>
-                    Career Move Quality Breakdown (Last {matchHistory.length} Analyzed)
-                  </Text>
-                  <Text style={{ color: palette.textMuted, fontSize: 11.5, marginBottom: 10 }}>
-                    Har move ki accuracy summary — Brilliant se Blunder tak
-                  </Text>
-                  <View style={styles.statGrid}>
-                    {qualityMeta.map((q) => (
-                      <View key={q.key} style={[styles.statBox, { backgroundColor: palette.bgElevated }]}>
-                        <Text style={{ color: q.color, fontSize: 11.5, fontWeight: '800' }}>{q.key}</Text>
-                        <Text style={{ color: palette.text, fontSize: 20, fontWeight: '900', marginTop: 2 }}>
-                          {careerCounts[q.key]}
+                  <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}>
+                    <Text style={{ color: palette.text, fontWeight: '900', fontSize: 14.5, marginBottom: 10 }}>
+                      Accuracy &amp; Move Timing
+                    </Text>
+                    <View style={styles.statGrid}>
+                      <View style={[styles.statBox, { backgroundColor: palette.bgElevated }]}>
+                        <Text style={{ color: palette.textMuted, fontSize: 11 }}>White / Black Acc</Text>
+                        <Text style={{ color: palette.primary, fontSize: 16, fontWeight: '900' }}>
+                          {wAcc}% / {bAcc}%
                         </Text>
                       </View>
-                    ))}
+                      <View style={[styles.statBox, { backgroundColor: palette.bgElevated }]}>
+                        <Text style={{ color: palette.textMuted, fontSize: 11 }}>Avg Move Pace</Text>
+                        <Text style={{ color: palette.accent, fontSize: 17, fontWeight: '900' }}>
+                          {avgSec === '—' ? '—' : `${avgSec}s / move`}
+                        </Text>
+                      </View>
+                      <View style={[styles.statBox, { backgroundColor: palette.bgElevated }]}>
+                        <Text style={{ color: palette.textMuted, fontSize: 11 }}>Fastest / Slowest</Text>
+                        <Text style={{ color: palette.text, fontSize: 15, fontWeight: '900' }}>
+                          {fastSec === '—' ? '—' : `${fastSec}s / ${slowSec}s`}
+                        </Text>
+                      </View>
+                      <View style={[styles.statBox, { backgroundColor: palette.bgElevated }]}>
+                        <Text style={{ color: palette.textMuted, fontSize: 11 }}>Total Moves</Text>
+                        <Text style={{ color: palette.text, fontSize: 17, fontWeight: '900' }}>
+                          {Math.ceil((sm.movesSan?.length || 0) / 2)} moves
+                        </Text>
+                      </View>
+                    </View>
                   </View>
-                </View>
 
-                <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                  Match History ({matchHistory.length}) {loadingStats ? '• Loading...' : ''}
-                </Text>
-                {matchHistory.length === 0 ? (
-                  <Text style={{ color: palette.textMuted, fontSize: 13 }}>
-                    Abhi koi recorded matches nahi mile. Ek game khelo!
-                  </Text>
-                ) : (
-                  matchHistory.map((m) => {
-                    const resColor =
-                      m.result === 'win' ? '#22C55E' : m.result === 'loss' ? '#EF4444' : '#F59E0B';
-                    return (
-                      <Pressable
-                        key={m.id}
-                        onPress={() => {
-                          setAllStatsOpen(false);
-                          navigation.navigate('Analysis', { match: m });
-                        }}
-                        style={{
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          padding: 12,
-                          borderRadius: 14,
-                          borderWidth: 1,
-                          borderColor: palette.cardBorder,
-                          backgroundColor: palette.card,
-                          gap: 10,
-                        }}
-                      >
-                        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: resColor }} />
-                        <View style={{ flex: 1 }}>
-                          <Text style={{ color: palette.text, fontWeight: '800', fontSize: 13.5 }} numberOfLines={1}>
-                            vs {m.opponentName} ({m.opponentElo})
+                  <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}>
+                    <Text style={{ color: palette.text, fontWeight: '900', fontSize: 14.5, marginBottom: 8 }}>
+                      Match Move Quality ({smColor === 'w' ? 'White' : 'Black'})
+                    </Text>
+                    <View style={styles.statGrid}>
+                      {qualityMeta.map((q) => (
+                        <View key={q.key} style={[styles.statBox, { backgroundColor: palette.bgElevated }]}>
+                          <Text style={{ color: q.color, fontSize: 11, fontWeight: '800' }}>{q.key}</Text>
+                          <Text style={{ color: palette.text, fontSize: 18, fontWeight: '900' }}>{counts[q.key]}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+
+                  <Pressable
+                    onPress={() => {
+                      const target = selectedStatMatch;
+                      setSelectedStatMatch(null);
+                      setAllStatsOpen(false);
+                      navigation.navigate('Analysis', { match: target });
+                    }}
+                    style={[
+                      styles.saveProfileBtn,
+                      {
+                        marginTop: 2,
+                        backgroundColor: palette.primary,
+                        flexDirection: 'row',
+                        justifyContent: 'center',
+                        alignItems: 'center',
+                        gap: 8,
+                      },
+                    ]}
+                  >
+                    <Ionicons name="sparkles" size={18} color={palette.primaryText} />
+                    <Text style={{ color: palette.primaryText, fontWeight: '900', fontSize: 14.5 }}>
+                      Open GM Deep Post-Mortem Analysis
+                    </Text>
+                  </Pressable>
+
+                  <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}>
+                    <Text style={{ color: palette.text, fontWeight: '900', fontSize: 14.5, marginBottom: 8 }}>
+                      Full Move Records ({sm.movesSan?.length || 0} Plies)
+                    </Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                      {(sm.movesSan || []).map((san, idx) => {
+                        const mv = analyzedList[idx];
+                        const meta = mv ? CLASSIFICATION_META[mv.classification] : null;
+                        const isMyPly = (idx % 2 === 0 ? 'w' : 'b') === smColor;
+                        const userMoveOrder = Math.floor(idx / 2);
+                        const plyMs = isMyPly ? sm.moveTimesMs?.[userMoveOrder] : undefined;
+                        return (
+                          <View
+                            key={`${idx}_${san}`}
+                            style={{
+                              backgroundColor: palette.bgElevated,
+                              borderWidth: 1,
+                              borderColor: meta ? `${meta.color}55` : palette.cardBorder,
+                              borderRadius: 9,
+                              paddingHorizontal: 8,
+                              paddingVertical: 5,
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 4,
+                            }}
+                          >
+                            <Text style={{ color: palette.text, fontSize: 12, fontWeight: '800' }}>
+                              {idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}.` : `${Math.floor(idx / 2) + 1}...`} {san}
+                            </Text>
+                            {meta && (
+                              <Text style={{ color: meta.color, fontSize: 10.5, fontWeight: '900' }}>
+                                {meta.symbol}
+                              </Text>
+                            )}
+                            {typeof plyMs === 'number' && plyMs > 0 && (
+                              <Text style={{ color: palette.textMuted, fontSize: 10 }}>
+                                {(plyMs / 1000).toFixed(1)}s
+                              </Text>
+                            )}
+                          </View>
+                        );
+                      })}
+                    </View>
+                  </View>
+                </ScrollView>
+              );
+            })()
+          ) : (
+            (() => {
+              const nowMs = Date.now();
+              const cutoffMs =
+                statsPeriod === '7d'
+                  ? nowMs - 7 * 86400000
+                  : statsPeriod === '14d'
+                  ? nowMs - 14 * 86400000
+                  : statsPeriod === '30d'
+                  ? nowMs - 30 * 86400000
+                  : 0;
+              const filteredMatches = matchHistory.filter((m) => (m.createdAt || 0) >= cutoffMs);
+
+              const useOverallFallback = statsPeriod === 'all' && total > filteredMatches.length;
+              const pTotal = useOverallFallback ? total : filteredMatches.length;
+              const pWins = useOverallFallback
+                ? wins
+                : filteredMatches.filter((m) => m.result === 'win').length;
+              const pLosses = useOverallFallback
+                ? losses
+                : filteredMatches.filter((m) => m.result === 'loss').length;
+              const pDraws = useOverallFallback
+                ? draws
+                : filteredMatches.filter((m) => m.result === 'draw').length;
+
+              const careerCounts: ClassificationCounts = {
+                Brilliant: 0,
+                Great: 0,
+                Best: 0,
+                Book: 0,
+                Good: 0,
+                Inaccuracy: 0,
+                Mistake: 0,
+                Blunder: 0,
+              };
+              let totalMoveMs = 0;
+              let totalTimedMoves = 0;
+              let accSum = 0;
+              let accCount = 0;
+
+              for (const m of filteredMatches) {
+                const myAccVal = (m.playerColor || 'w') === 'w' ? m.whiteAccuracy : m.blackAccuracy;
+                if (myAccVal > 0) {
+                  accSum += myAccVal;
+                  accCount += 1;
+                }
+                if (Array.isArray(m.moveTimesMs) && m.moveTimesMs.length > 0) {
+                  for (const ms of m.moveTimesMs) {
+                    if (Number.isFinite(ms) && ms > 0) {
+                      totalMoveMs += ms;
+                      totalTimedMoves += 1;
+                    }
+                  }
+                }
+                if (m.classificationCounts) {
+                  (Object.keys(careerCounts) as (keyof ClassificationCounts)[]).forEach((k) => {
+                    careerCounts[k] += Number(m.classificationCounts?.[k] || 0);
+                  });
+                } else if (Array.isArray(m.analyzedMoves) && m.analyzedMoves.length > 0) {
+                  const wantWhite = (m.playerColor || 'w') === 'w';
+                  for (const mv of m.analyzedMoves) {
+                    const isUser = wantWhite ? mv.ply % 2 === 1 : mv.ply % 2 === 0;
+                    if (!isUser) continue;
+                    if (mv.classification in careerCounts) {
+                      careerCounts[mv.classification as keyof ClassificationCounts] += 1;
+                    }
+                  }
+                } else if (Array.isArray(m.movesSan) && m.movesSan.length > 0) {
+                  const q = quickAnalyzeMatch(m.movesSan, m.playerColor || 'w');
+                  (Object.keys(careerCounts) as (keyof ClassificationCounts)[]).forEach((k) => {
+                    careerCounts[k] += Number(q.counts[k] || 0);
+                  });
+                }
+              }
+
+              const avgThinkSec = totalTimedMoves > 0 ? (totalMoveMs / totalTimedMoves / 1000).toFixed(1) : '—';
+              const avgPeriodAcc = accCount > 0 ? (accSum / accCount).toFixed(1) : String(stats?.avgAccuracy || 0);
+              const qualityMeta: { key: keyof ClassificationCounts; color: string }[] = [
+                { key: 'Brilliant', color: '#22D3EE' },
+                { key: 'Great', color: '#38BDF8' },
+                { key: 'Best', color: '#22C55E' },
+                { key: 'Book', color: '#C084FC' },
+                { key: 'Good', color: '#84CC16' },
+                { key: 'Inaccuracy', color: '#FACC15' },
+                { key: 'Mistake', color: '#FB923C' },
+                { key: 'Blunder', color: '#EF4444' },
+              ];
+
+              const periodTabs: { id: '7d' | '14d' | '30d' | 'all'; label: string }[] = [
+                { id: '7d', label: '7 Days' },
+                { id: '14d', label: '14 Days' },
+                { id: '30d', label: 'Month' },
+                { id: 'all', label: 'All Time' },
+              ];
+
+              return (
+                <ScrollView contentContainerStyle={{ padding: 14, gap: 12, paddingBottom: 34 }}>
+                  {/* Period Filter Selector (7d / 14d / Month / All) */}
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    {periodTabs.map((pt) => {
+                      const active = statsPeriod === pt.id;
+                      return (
+                        <Pressable
+                          key={pt.id}
+                          onPress={() => setStatsPeriod(pt.id)}
+                          style={{
+                            flex: 1,
+                            paddingVertical: 8,
+                            borderRadius: 11,
+                            borderWidth: 1,
+                            alignItems: 'center',
+                            backgroundColor: active ? palette.primary : palette.card,
+                            borderColor: active ? palette.primary : palette.cardBorder,
+                          }}
+                        >
+                          <Text style={{ color: active ? palette.primaryText : palette.text, fontWeight: '900', fontSize: 12 }}>
+                            {pt.label}
                           </Text>
-                          <Text style={{ color: palette.textMuted, fontSize: 11.5 }}>
-                            {m.timeControl} • {m.reason} • {m.movesSan.length} moves
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}>
+                    <Text style={{ color: palette.text, fontWeight: '900', fontSize: 15, marginBottom: 10 }}>
+                      Overall Performance ({pTotal} Matches)
+                    </Text>
+                    <View style={styles.statGrid}>
+                      <View style={[styles.statBox, { backgroundColor: palette.bgElevated }]}>
+                        <Text style={{ color: '#22C55E', fontSize: 11, fontWeight: '700' }}>Wins</Text>
+                        <Text style={{ color: '#22C55E', fontSize: 18, fontWeight: '900' }}>
+                          {pWins} ({pct(pWins, pTotal)})
+                        </Text>
+                      </View>
+                      <View style={[styles.statBox, { backgroundColor: palette.bgElevated }]}>
+                        <Text style={{ color: '#EF4444', fontSize: 11, fontWeight: '700' }}>Losses</Text>
+                        <Text style={{ color: '#EF4444', fontSize: 18, fontWeight: '900' }}>
+                          {pLosses} ({pct(pLosses, pTotal)})
+                        </Text>
+                      </View>
+                      <View style={[styles.statBox, { backgroundColor: palette.bgElevated }]}>
+                        <Text style={{ color: '#F59E0B', fontSize: 11, fontWeight: '700' }}>Draws &amp; Accuracy</Text>
+                        <Text style={{ color: '#F59E0B', fontSize: 16.5, fontWeight: '900' }}>
+                          {pDraws} D • {avgPeriodAcc}%
+                        </Text>
+                      </View>
+                      <View style={[styles.statBox, { backgroundColor: palette.bgElevated }]}>
+                        <Text style={{ color: palette.accent, fontSize: 11, fontWeight: '700' }}>Avg Pace / Puzzles</Text>
+                        <Text style={{ color: palette.accent, fontSize: 16, fontWeight: '900' }}>
+                          {avgThinkSec === '—' ? '—' : `${avgThinkSec}s`} • {stats?.puzzlesSolved || 0} 🧩
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+
+                  {/* Chess.com-style Format Breakdown (Rapid, Blitz, Bullet, Bot) */}
+                  <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}>
+                    <Text style={{ color: palette.text, fontWeight: '900', fontSize: 15, marginBottom: 8 }}>
+                      By Game Mode ({periodTabs.find((p) => p.id === statsPeriod)?.label})
+                    </Text>
+                    <View style={styles.modeGrid}>
+                      {modeMeta.map(({ key, label, icon }) => {
+                        const modeRows = filteredMatches.filter((m) => m.mode === key);
+                        const useAllFallback = statsPeriod === 'all' && (stats?.byMode?.[key]?.games || 0) > modeRows.length;
+                        const mg = useAllFallback ? (stats?.byMode?.[key]?.games || 0) : modeRows.length;
+                        const mw = useAllFallback ? (stats?.byMode?.[key]?.wins || 0) : modeRows.filter((r) => r.result === 'win').length;
+                        const ml = useAllFallback ? (stats?.byMode?.[key]?.losses || 0) : modeRows.filter((r) => r.result === 'loss').length;
+                        const md = Math.max(0, mg - mw - ml);
+                        return (
+                          <View
+                            key={`modal_${key}`}
+                            style={[styles.modeCard, { backgroundColor: palette.bgElevated, borderColor: palette.cardBorder }]}
+                          >
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                              <Ionicons name={icon as any} size={15} color={palette.primary} />
+                              <Text style={{ color: palette.text, fontWeight: '800', fontSize: 13 }}>{label}</Text>
+                            </View>
+                            <Text style={{ color: palette.text, fontWeight: '900', fontSize: 18, marginVertical: 2 }}>
+                              {stats?.byMode?.[key]?.rating || userProfile?.elo || 400} Elo
+                            </Text>
+                            <Text style={{ color: palette.textMuted, fontSize: 11 }}>
+                              {mg} games • {mw}W / {ml}L / {md}D ({pct(mw, mg)})
+                            </Text>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  </View>
+
+                  <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}>
+                    <Text style={{ color: palette.text, fontWeight: '900', fontSize: 15, marginBottom: 4 }}>
+                      Move Quality Breakdown ({filteredMatches.length} Matches)
+                    </Text>
+                    <Text style={{ color: palette.textMuted, fontSize: 11.5, marginBottom: 10 }}>
+                      Har move ki accuracy summary — Brilliant se Blunder tak
+                    </Text>
+                    <View style={styles.statGrid}>
+                      {qualityMeta.map((q) => (
+                        <View key={q.key} style={[styles.statBox, { backgroundColor: palette.bgElevated }]}>
+                          <Text style={{ color: q.color, fontSize: 11.5, fontWeight: '800' }}>{q.key}</Text>
+                          <Text style={{ color: palette.text, fontSize: 20, fontWeight: '900', marginTop: 2 }}>
+                            {careerCounts[q.key]}
                           </Text>
                         </View>
-                        <Text style={{ color: resColor, fontWeight: '900', fontSize: 13 }}>
-                          {m.eloDelta >= 0 ? `+${m.eloDelta}` : m.eloDelta}
-                        </Text>
-                        <Ionicons name="analytics-outline" size={18} color={palette.primary} />
-                      </Pressable>
-                    );
-                  })
-                )}
-              </ScrollView>
-            );
-          })()}
+                      ))}
+                    </View>
+                  </View>
+
+                  <Text style={[styles.sectionTitle, { color: palette.text }]}>
+                    Match History ({filteredMatches.length}) {loadingStats ? '• Loading...' : ''}
+                  </Text>
+                  <Text style={{ color: palette.textMuted, fontSize: 11.5, marginTop: -6 }}>
+                    Tap any match to view its complete Move Stats, Think Times &amp; GM Analysis
+                  </Text>
+                  {filteredMatches.length === 0 ? (
+                    <Text style={{ color: palette.textMuted, fontSize: 13 }}>
+                      Is period me koi recorded matches nahi mile. Period filter change karo ya ek game khelo!
+                    </Text>
+                  ) : (
+                    filteredMatches.map((m) => {
+                      const resColor =
+                        m.result === 'win' ? '#22C55E' : m.result === 'loss' ? '#EF4444' : '#F59E0B';
+                      return (
+                        <Pressable
+                          key={m.id}
+                          onPress={() => setSelectedStatMatch(m)}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            padding: 12,
+                            borderRadius: 14,
+                            borderWidth: 1,
+                            borderColor: palette.cardBorder,
+                            backgroundColor: palette.card,
+                            gap: 10,
+                          }}
+                        >
+                          <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: resColor }} />
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ color: palette.text, fontWeight: '800', fontSize: 13.5 }} numberOfLines={1}>
+                              vs {m.opponentName} ({m.opponentElo})
+                            </Text>
+                            <Text style={{ color: palette.textMuted, fontSize: 11.5 }}>
+                              {m.mode.toUpperCase()} • {m.timeControl} • {m.reason} • {m.movesSan.length} plies
+                            </Text>
+                          </View>
+                          <Text style={{ color: resColor, fontWeight: '900', fontSize: 13 }}>
+                            {m.eloDelta >= 0 ? `+${m.eloDelta}` : m.eloDelta}
+                          </Text>
+                          <Ionicons name="chevron-forward" size={18} color={palette.primary} />
+                        </Pressable>
+                      );
+                    })
+                  )}
+                </ScrollView>
+              );
+            })()
+          )}
         </SafeAreaView>
       </Modal>
     </SafeAreaView>

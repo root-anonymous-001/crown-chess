@@ -1,12 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
   Modal,
+  PermissionsAndroid,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -32,16 +37,19 @@ import {
   computeEloDelta,
   finishFirestoreOnlineMatch,
   joinGlobalFirestoreMatchmaking,
+  OnlineChatMessage,
   pushFirestoreOnlineMove,
+  pushFirestoreOnlineVoiceSignal,
   resignFirestoreOnlineMatch,
   saveMatchAndUpdateStats,
+  sendFirestoreOnlineChat,
   sendFirestoreOnlineHeartbeat,
   sendNotification,
   subscribeFirestoreOnlineMatch,
   updateFirestoreOnlineVoice,
   updateMatchAnalysisInStore,
 } from '../services/firestoreService';
-import { analyzeMatchLocallyAsync, evaluateStaticCp } from '../services/localChessEngine';
+import { analyzeMatchLocallyAsync, evaluateStaticCp, quickAnalyzeMatch } from '../services/localChessEngine';
 import { evaluateJohnyTrainerMove, JohnyCoachFeedback } from '../services/trainingCoach';
 import { playChessEffect, SoundEffectType } from '../services/soundService';
 import {
@@ -217,7 +225,16 @@ export function MatchScreen() {
   const [voiceMuted, setVoiceMuted] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState('idle');
   const [incomingVoiceReq, setIncomingVoiceReq] = useState<{ fromName: string } | null>(null);
-  const [incomingSignal, setIncomingSignal] = useState<unknown | null>(null);
+  const [incomingSignal, setIncomingSignal] = useState<{ id: string; signal: unknown } | null>(null);
+  const voiceSessionStartedAtRef = useRef<number>(0);
+  const processedVoiceSignalsRef = useRef<Set<string>>(new Set());
+
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatDraft, setChatDraft] = useState('');
+  const [chatMessages, setChatMessages] = useState<OnlineChatMessage[]>([]);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const chatOpenRef = useRef(false);
+  chatOpenRef.current = chatOpen;
 
   const [reviewPlyIndex, setReviewPlyIndex] = useState<number | null>(null);
   const lastTurnAtRef = useRef<number>(Date.now());
@@ -293,6 +310,10 @@ export function MatchScreen() {
       const estimatedDelta =
         isAbort || params.isRated === false ? 0 : computeEloDelta(eloBefore, opponentElo, score);
 
+      // Instant <15ms pass so Move Breakdown & Accuracy display IMMEDIATELY on Victory/Loss/Draw!
+      const instantAnalysis =
+        sanHistory.length > 0 && !isAbort ? quickAnalyzeMatch(sanHistory, myColor) : null;
+
       const optimisticMatch: MatchRecord = {
         id: `m_temp_${Date.now()}`,
         mode: isBotActive ? 'bot' : params.category === 'bot' ? 'blitz' : params.category,
@@ -307,12 +328,13 @@ export function MatchScreen() {
         opponentElo,
         result,
         reason,
-        whiteAccuracy: 0,
-        blackAccuracy: 0,
+        whiteAccuracy: instantAnalysis?.whiteAccuracy || 0,
+        blackAccuracy: instantAnalysis?.blackAccuracy || 0,
         movesSan: sanHistory,
         moveTimesMs: recordedTimes,
-        analyzedMoves: [],
-        brilliantMovesCount: 0,
+        classificationCounts: instantAnalysis?.counts,
+        analyzedMoves: instantAnalysis?.moves || [],
+        brilliantMovesCount: instantAnalysis?.counts.Brilliant || 0,
         eloBefore,
         eloAfter: Math.max(100, eloBefore + estimatedDelta),
         eloDelta: estimatedDelta,
@@ -528,9 +550,8 @@ export function MatchScreen() {
         }
 
         if (move) {
-          const now = Date.now();
-          moveTimesRef.current.push(Math.max(100, now - lastTurnAtRef.current));
-          lastTurnAtRef.current = now;
+          // Bot finished moving -> reset turn stopwatch so user's think time starts now
+          lastTurnAtRef.current = Date.now();
           setReviewPlyIndex(null);
           setFen(c.fen());
           setMovesSan(c.history());
@@ -601,9 +622,7 @@ export function MatchScreen() {
             promotion: data.move.promotion || 'q',
           });
           if (mv) {
-            const now = Date.now();
-            moveTimesRef.current.push(Math.max(100, now - lastTurnAtRef.current));
-            lastTurnAtRef.current = now;
+            lastTurnAtRef.current = Date.now();
             setReviewPlyIndex(null);
             setFen(c.fen());
             setMovesSan(c.history());
@@ -645,18 +664,29 @@ export function MatchScreen() {
 
     const onVoiceRequested = (data: any) => {
       playChessEffect('notify', { soundEnabled, hapticsEnabled });
+      voiceSessionStartedAtRef.current = Date.now();
       setIncomingVoiceReq({ fromName: data.fromName || 'Opponent' });
     };
 
     const onVoiceAccepted = () => {
+      processedVoiceSignalsRef.current.clear();
       setVoiceInitiator(true);
       setVoiceActive(true);
       setVoiceStatus('connecting');
     };
 
+    const onVoiceDeclined = () => {
+      setVoiceActive(false);
+      setVoiceStatus('idle');
+      Alert.alert('Voice Chat', `${opponentName} declined the voice call.`);
+    };
+
     const onVoiceSignal = (data: any) => {
-      if (data?.fromUid !== userProfile?.uid) {
-        setIncomingSignal(data.signal);
+      if (data?.fromUid !== userProfile?.uid && data?.signal) {
+        setIncomingSignal({
+          id: `sock_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          signal: data.signal,
+        });
       }
     };
 
@@ -665,13 +695,22 @@ export function MatchScreen() {
       setVoiceStatus('idle');
     };
 
+    const onChatted = (msg: OnlineChatMessage) => {
+      if (!msg?.text || msg.senderUid === userProfile?.uid) return;
+      playChessEffect('notify', { soundEnabled, hapticsEnabled });
+      setChatMessages((prev) => (prev.some((x) => x.id === msg.id) ? prev : [...prev, msg]));
+      if (!chatOpenRef.current) setUnreadChatCount((n) => n + 1);
+    };
+
     socket.on('matchmaking:found', onFound);
     socket.on('match:moved', onMoved);
     socket.on('match:ended', onEnded);
     socket.on('match:opponent_offline', onOppOffline);
     socket.on('match:opponent_online', onOppOnline);
+    socket.on('match:chatted', onChatted);
     socket.on('voice:requested', onVoiceRequested);
     socket.on('voice:accepted', onVoiceAccepted);
+    socket.on('voice:declined', onVoiceDeclined);
     socket.on('voice:signal', onVoiceSignal);
     socket.on('voice:ended', onVoiceEnded);
 
@@ -736,8 +775,10 @@ export function MatchScreen() {
       socket.off('match:ended', onEnded);
       socket.off('match:opponent_offline', onOppOffline);
       socket.off('match:opponent_online', onOppOnline);
+      socket.off('match:chatted', onChatted);
       socket.off('voice:requested', onVoiceRequested);
       socket.off('voice:accepted', onVoiceAccepted);
+      socket.off('voice:declined', onVoiceDeclined);
       socket.off('voice:signal', onVoiceSignal);
       socket.off('voice:ended', onVoiceEnded);
     };
@@ -759,9 +800,7 @@ export function MatchScreen() {
           lastMv = rebuilt.move(san);
         }
         if (lastMv) {
-          const now = Date.now();
-          moveTimesRef.current.push(Math.max(100, now - lastTurnAtRef.current));
-          lastTurnAtRef.current = now;
+          lastTurnAtRef.current = Date.now();
           setReviewPlyIndex(null);
           chessRef.current = rebuilt;
           setFen(rebuilt.fen());
@@ -784,19 +823,50 @@ export function MatchScreen() {
         finalizeRef.current(res, matchDoc.reason || 'Match Ended');
       }
       if (matchDoc.voiceRequest && matchDoc.voiceRequest.fromUid !== userProfile?.uid && !voiceActive) {
+        voiceSessionStartedAtRef.current = Math.max(voiceSessionStartedAtRef.current, matchDoc.voiceRequest.at || Date.now());
         setIncomingVoiceReq({ fromName: matchDoc.voiceRequest.fromName || 'Opponent' });
       }
-      if (matchDoc.voiceAcceptedBy && matchDoc.voiceAcceptedBy !== userProfile?.uid) {
+      if (matchDoc.voiceAcceptedBy && matchDoc.voiceAcceptedBy !== userProfile?.uid && !voiceActive) {
+        processedVoiceSignalsRef.current.clear();
         setVoiceInitiator(true);
         setVoiceActive(true);
         setVoiceStatus('connecting');
       }
-      if (matchDoc.voiceSignal && matchDoc.voiceSignal.fromUid !== userProfile?.uid) {
-        setIncomingSignal(matchDoc.voiceSignal.signal);
+      if (Array.isArray(matchDoc.voiceSignals)) {
+        for (const entry of matchDoc.voiceSignals) {
+          if (
+            entry &&
+            entry.fromUid !== userProfile?.uid &&
+            entry.at >= voiceSessionStartedAtRef.current - 5000 &&
+            !processedVoiceSignalsRef.current.has(entry.id)
+          ) {
+            processedVoiceSignalsRef.current.add(entry.id);
+            setIncomingSignal({ id: entry.id, signal: entry.signal });
+          }
+        }
+      } else if (matchDoc.voiceSignal && matchDoc.voiceSignal.fromUid !== userProfile?.uid) {
+        const legacyId = `fs_${matchDoc.voiceSignal.at}`;
+        if (!processedVoiceSignalsRef.current.has(legacyId)) {
+          processedVoiceSignalsRef.current.add(legacyId);
+          setIncomingSignal({ id: legacyId, signal: matchDoc.voiceSignal.signal });
+        }
       }
-      if (matchDoc.voiceEndedAt) {
+      if (matchDoc.voiceEndedAt && matchDoc.voiceEndedAt > voiceSessionStartedAtRef.current) {
         setVoiceActive(false);
         setVoiceStatus('idle');
+      }
+      if (Array.isArray(matchDoc.chatMessages) && matchDoc.chatMessages.length > 0) {
+        setChatMessages((prev) => {
+          const seen = new Set(prev.map((m) => m.id));
+          const fresh = matchDoc.chatMessages!.filter((m) => !seen.has(m.id));
+          if (fresh.length === 0) return prev;
+          const oppCount = fresh.filter((m) => m.senderUid !== userProfile?.uid).length;
+          if (oppCount > 0 && !chatOpenRef.current) {
+            playChessEffect('notify', { soundEnabled, hapticsEnabled });
+            setUnreadChatCount((u) => u + oppCount);
+          }
+          return [...prev, ...fresh];
+        });
       }
     });
     return unsub;
@@ -993,10 +1063,55 @@ export function MatchScreen() {
     } catch {}
   };
 
-  const handleRequestVoiceChat = async () => {
+  const ensureMicPermission = async (): Promise<boolean> => {
     try {
-      await AudioModule.requestRecordingPermissionsAsync();
-    } catch {}
+      if (Platform.OS === 'android') {
+        const perm = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO, {
+          title: 'Microphone Permission',
+          message: 'CrownChess needs microphone access for live in-game Voice Chat.',
+          buttonPositive: 'Allow',
+          buttonNegative: 'Deny',
+        });
+        if (perm !== PermissionsAndroid.RESULTS.GRANTED) {
+          Alert.alert('Microphone Needed', 'Voice chat ke liye Settings me jakar Microphone permission Allow karo.');
+          return false;
+        }
+      }
+      const res = await AudioModule.requestRecordingPermissionsAsync();
+      if (res && res.granted === false) {
+        Alert.alert('Microphone Needed', 'Voice chat ke liye Microphone permission Allow karo.');
+        return false;
+      }
+      return true;
+    } catch {
+      return true;
+    }
+  };
+
+  const handleRequestVoiceChat = async () => {
+    if (voiceStatus === 'ringing') {
+      // Cancel outgoing request
+      setVoiceStatus('idle');
+      if (onlineMatchId) {
+        getMatchSocket(serverUrlOverride).emit('voice:end', {
+          matchId: onlineMatchId,
+          byUid: userProfile?.uid,
+        });
+      } else if (firestoreMatchId) {
+        updateFirestoreOnlineVoice(firestoreMatchId, {
+          voiceRequest: null,
+          voiceEndedAt: Date.now(),
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    const micOk = await ensureMicPermission();
+    if (!micOk) return;
+
+    const nowTs = Date.now();
+    voiceSessionStartedAtRef.current = nowTs;
+    processedVoiceSignalsRef.current.clear();
 
     if (onlineMatchId) {
       getMatchSocket(serverUrlOverride).emit('voice:request', {
@@ -1010,18 +1125,22 @@ export function MatchScreen() {
         voiceRequest: {
           fromUid: userProfile?.uid || 'player',
           fromName: userProfile?.username || 'Opponent',
-          at: Date.now(),
+          at: nowTs,
         },
+        voiceAcceptedBy: null,
         voiceEndedAt: null,
+        voiceSignal: null,
+        voiceSignals: [],
       }).catch(() => {});
       setVoiceStatus('ringing');
     }
   };
 
   const acceptIncomingVoice = async () => {
-    try {
-      await AudioModule.requestRecordingPermissionsAsync();
-    } catch {}
+    const micOk = await ensureMicPermission();
+    if (!micOk) return;
+    voiceSessionStartedAtRef.current = Date.now();
+    processedVoiceSignalsRef.current.clear();
     setIncomingVoiceReq(null);
     setVoiceInitiator(false);
     setVoiceActive(true);
@@ -1035,7 +1154,57 @@ export function MatchScreen() {
       updateFirestoreOnlineVoice(firestoreMatchId, {
         voiceRequest: null,
         voiceAcceptedBy: userProfile?.uid || 'opponent',
+        voiceEndedAt: null,
       }).catch(() => {});
+    }
+  };
+
+  const handleSendInGameChat = (customText?: string) => {
+    const clean = (customText ?? chatDraft).trim();
+    if (!clean) return;
+    if (!customText) setChatDraft('');
+
+    const myUid = userProfile?.uid || 'player';
+    const myName = userProfile?.username || 'You';
+    const msg: OnlineChatMessage = {
+      id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      senderUid: myUid,
+      senderName: myName,
+      text: clean,
+      createdAt: Date.now(),
+    };
+    setChatMessages((prev) => [...prev, msg]);
+
+    if (onlineMatchId) {
+      getMatchSocket(serverUrlOverride).emit('match:chat', {
+        ...msg,
+        matchId: onlineMatchId,
+      });
+    } else if (firestoreMatchId) {
+      sendFirestoreOnlineChat(firestoreMatchId, msg).catch(() => {});
+    } else {
+      // Bot / Johny the GM in-character reply so solo chat & testing also feel alive!
+      setTimeout(() => {
+        const lower = clean.toLowerCase();
+        const replyText = isTrainerMode
+          ? lower.includes('hint') || lower.includes('help') || lower.includes('kya')
+            ? 'Johny: Apne King safety, loose pieces, aur opponent ke agle check/capture pe focus karo—best chaal board pe hi chhupi hai!'
+            : 'Johny: Badhiya energy! Har chaal se pehle 3 seconds apna defense aur checks scan karna mat bhoolna.'
+          : lower.includes('gg') || lower.includes('nice') || lower.includes('luck')
+          ? `${opponentName}: Good luck! Sharp game chal raha hai ♟️🔥`
+          : `${opponentName}: Interesting! Dekhte hain aage board pe kya hota hai.`;
+        setChatMessages((prev) => [
+          ...prev,
+          {
+            id: `bot_chat_${Date.now()}`,
+            senderUid: opponentUid || 'bot',
+            senderName: opponentName,
+            text: replyText,
+            createdAt: Date.now(),
+          },
+        ]);
+        if (!chatOpenRef.current) setUnreadChatCount((n) => n + 1);
+      }, 450);
     }
   };
 
@@ -1110,6 +1279,37 @@ export function MatchScreen() {
           </Text>
         </View>
 
+        {!isPlacementTest && !searchingOnline && (
+          <Pressable
+            onPress={() => {
+              setUnreadChatCount(0);
+              setChatOpen(true);
+            }}
+            style={[
+              styles.voiceBtn,
+              { backgroundColor: palette.card, borderColor: palette.cardBorder, position: 'relative' },
+            ]}
+          >
+            <Ionicons name="chatbubble-ellipses-outline" size={17} color={palette.accent} />
+            <Text style={{ fontSize: 11, fontWeight: '700', color: palette.text }}>Chat</Text>
+            {unreadChatCount > 0 && (
+              <View
+                style={{
+                  backgroundColor: '#EF4444',
+                  borderRadius: 9,
+                  minWidth: 16,
+                  height: 16,
+                  paddingHorizontal: 4,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Text style={{ color: '#FFF', fontSize: 9.5, fontWeight: '900' }}>{unreadChatCount}</Text>
+              </View>
+            )}
+          </Pressable>
+        )}
+
         {!isPlacementTest && !isBotActive && Boolean(onlineMatchId || firestoreMatchId) && (
           <Pressable
             onPress={handleRequestVoiceChat}
@@ -1117,7 +1317,7 @@ export function MatchScreen() {
               styles.voiceBtn,
               {
                 backgroundColor: voiceActive ? palette.primary : palette.card,
-                borderColor: palette.cardBorder,
+                borderColor: voiceStatus === 'ringing' ? '#F59E0B' : palette.cardBorder,
               },
             ]}
           >
@@ -1574,8 +1774,11 @@ export function MatchScreen() {
               fromUid: userProfile?.uid,
             });
           } else if (firestoreMatchId) {
-            updateFirestoreOnlineVoice(firestoreMatchId, {
-              voiceSignal: { fromUid: userProfile?.uid || 'player', signal, at: Date.now() },
+            pushFirestoreOnlineVoiceSignal(firestoreMatchId, {
+              id: `sig_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              fromUid: userProfile?.uid || 'player',
+              signal,
+              at: Date.now(),
             }).catch(() => {});
           }
         }}
@@ -1729,6 +1932,127 @@ export function MatchScreen() {
             </View>
           </View>
         </View>
+      </Modal>
+
+      {/* In-Game Live Chat Modal */}
+      <Modal
+        visible={chatOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setChatOpen(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalBackdrop}
+        >
+          <View
+            style={[
+              styles.sheet,
+              { backgroundColor: palette.bgElevated, borderColor: palette.cardBorder, minHeight: 380 },
+            ]}
+          >
+            <View style={styles.sheetHeader}>
+              <Text style={[styles.sheetTitle, { color: palette.text }]}>
+                In-Game Chat • vs {opponentName}
+              </Text>
+              <Pressable onPress={() => setChatOpen(false)}>
+                <Ionicons name="close" size={24} color={palette.text} />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={{ maxHeight: 36, marginBottom: 8 }}
+              contentContainerStyle={{ gap: 6, alignItems: 'center' }}
+            >
+              {['Good luck! ♟️', 'Nice move! 🔥', 'Careful! 👀', 'GG! 🤝', 'Rematch?'].map((preset) => (
+                <Pressable
+                  key={preset}
+                  onPress={() => handleSendInGameChat(preset)}
+                  style={{
+                    backgroundColor: palette.card,
+                    borderColor: palette.cardBorder,
+                    borderWidth: 1,
+                    borderRadius: 16,
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                  }}
+                >
+                  <Text style={{ color: palette.text, fontSize: 11.5, fontWeight: '700' }}>{preset}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            <ScrollView style={{ flex: 1, marginBottom: 10 }} contentContainerStyle={{ gap: 8 }}>
+              {chatMessages.length === 0 ? (
+                <Text style={{ color: palette.textMuted, fontSize: 12.5, textAlign: 'center', marginTop: 28 }}>
+                  No messages yet — say hi ya upar quick message tap karo!
+                </Text>
+              ) : (
+                chatMessages.map((msg) => {
+                  const isMine = msg.senderUid === (userProfile?.uid || 'player');
+                  return (
+                    <View
+                      key={msg.id}
+                      style={{
+                        alignSelf: isMine ? 'flex-end' : 'flex-start',
+                        maxWidth: '82%',
+                        backgroundColor: isMine ? palette.primary : palette.card,
+                        borderColor: isMine ? palette.primary : palette.cardBorder,
+                        borderWidth: 1,
+                        borderRadius: 14,
+                        paddingHorizontal: 11,
+                        paddingVertical: 7,
+                      }}
+                    >
+                      {!isMine && (
+                        <Text style={{ color: palette.accent, fontSize: 10, fontWeight: '900', marginBottom: 2 }}>
+                          {msg.senderName}
+                        </Text>
+                      )}
+                      <Text style={{ color: isMine ? palette.primaryText : palette.text, fontSize: 13 }}>
+                        {msg.text}
+                      </Text>
+                    </View>
+                  );
+                })
+              )}
+            </ScrollView>
+
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+              <TextInput
+                value={chatDraft}
+                onChangeText={setChatDraft}
+                onSubmitEditing={() => handleSendInGameChat()}
+                placeholder={`Message ${opponentName}...`}
+                placeholderTextColor={palette.textMuted}
+                style={{
+                  flex: 1,
+                  backgroundColor: palette.card,
+                  color: palette.text,
+                  borderColor: palette.cardBorder,
+                  borderWidth: 1,
+                  borderRadius: 12,
+                  paddingHorizontal: 12,
+                  paddingVertical: 9,
+                  fontSize: 13.5,
+                }}
+              />
+              <Pressable
+                onPress={() => handleSendInGameChat()}
+                style={{
+                  backgroundColor: palette.primary,
+                  borderRadius: 12,
+                  paddingHorizontal: 14,
+                  paddingVertical: 10,
+                }}
+              >
+                <Ionicons name="send" size={18} color={palette.primaryText} />
+              </Pressable>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Chess.com-style Animated Game Over Celebration Overlay */}

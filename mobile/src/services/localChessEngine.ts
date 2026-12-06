@@ -1,5 +1,5 @@
 import { Chess, Move } from 'chess.js';
-import { AnalyzedMove, ChessArticle, MoveClassification } from '../types/chess';
+import { AnalyzedMove, ChessArticle, ClassificationCounts, MoveClassification } from '../types/chess';
 
 const VAL: Record<string, number> = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
 const PIECE_NAMES: Record<string, string> = {
@@ -446,21 +446,30 @@ function findHangingTargets(chess: Chess, defenderColor: 'w' | 'b') {
   return out;
 }
 
-function analyzeSinglePly(chess: Chess, san: string, i: number, playerColor: 'w' | 'b' = 'w'): AnalyzedMove | null {
+function analyzeSinglePly(
+  chess: Chess,
+  san: string,
+  i: number,
+  playerColor: 'w' | 'b' = 'w',
+  fastMode = false
+): AnalyzedMove | null {
   const fenBefore = chess.fen();
   const turn = chess.turn();
   const oppTurn = turn === 'w' ? 'b' : 'w';
   const sign = turn === 'w' ? 1 : -1;
-  const deadline = Date.now() + 24;
+  const deadline = Date.now() + (fastMode ? 4 : 14);
 
   const legal = orderMoves(chess.moves({ verbose: true }));
   const mateCandidate = legal.find((m) => m.san.includes('#'));
   let bestMove: Move | null = mateCandidate || null;
   let bestScore = mateCandidate ? (turn === 'w' ? 10000 : -10000) : turn === 'w' ? -Infinity : Infinity;
   if (!mateCandidate) {
-    for (const candidate of legal.slice(0, 14)) {
+    const candidates = fastMode ? legal.slice(0, 7) : legal.slice(0, 14);
+    for (const candidate of candidates) {
       chess.move(candidate);
-      const val = alphaBeta(chess, 1, -Infinity, Infinity, chess.turn() === 'w', deadline, true);
+      const val = fastMode
+        ? evaluateStaticCp(chess)
+        : alphaBeta(chess, 1, -Infinity, Infinity, chess.turn() === 'w', deadline, true);
       chess.undo();
       if ((turn === 'w' && val > bestScore) || (turn === 'b' && val < bestScore)) {
         bestScore = val;
@@ -484,18 +493,22 @@ function analyzeSinglePly(chess: Chess, san: string, i: number, playerColor: 'w'
     ? turn === 'w'
       ? 10000
       : -10000
-    : alphaBeta(chess, 1, -Infinity, Infinity, chess.turn() === 'w', Date.now() + 55, true);
+    : fastMode
+    ? evaluateStaticCp(chess)
+    : alphaBeta(chess, 1, -Infinity, Infinity, chess.turn() === 'w', Date.now() + 20, true);
   const cpLoss = isMateDelivered ? 0 : Math.max(0, (bestScore - evalAfter) * sign);
   const acc = isMateDelivered ? 100 : Math.max(12, Math.min(100, 100 * Math.exp(-0.0032 * cpLoss)));
 
-  // Opponent's strongest immediate reply & threat plan (using quiescence so captures aren't misread!)
+  // Opponent's strongest immediate reply & threat plan
   const oppMoves = orderMoves(chess.moves({ verbose: true }));
   let oppReply: Move | null = null;
   let oppBestVal = oppTurn === 'w' ? -Infinity : Infinity;
-  const replyDeadline = Date.now() + 35;
-  for (const reply of oppMoves.slice(0, 8)) {
+  const replyDeadline = Date.now() + (fastMode ? 2 : 16);
+  for (const reply of oppMoves.slice(0, fastMode ? 4 : 8)) {
     chess.move(reply);
-    const v = quiescence(chess, -Infinity, Infinity, chess.turn() === 'w', replyDeadline, 2);
+    const v = fastMode
+      ? evaluateStaticCp(chess)
+      : quiescence(chess, -Infinity, Infinity, chess.turn() === 'w', replyDeadline, 2);
     chess.undo();
     if ((oppTurn === 'w' && v > oppBestVal) || (oppTurn === 'b' && v < oppBestVal)) {
       oppBestVal = v;
@@ -637,9 +650,33 @@ function analyzeSinglePly(chess: Chess, san: string, i: number, playerColor: 'w'
   };
 }
 
-export function analyzeMatchLocally(movesSan: string[], playerColor: 'w' | 'b' = 'w'): {
+function countClassifications(moves: AnalyzedMove[], playerColor: 'w' | 'b'): ClassificationCounts {
+  const counts: ClassificationCounts = {
+    Brilliant: 0,
+    Great: 0,
+    Best: 0,
+    Book: 0,
+    Good: 0,
+    Inaccuracy: 0,
+    Mistake: 0,
+    Blunder: 0,
+  };
+  for (const m of moves) {
+    if (m.turn === playerColor) {
+      counts[m.classification] = (counts[m.classification] || 0) + 1;
+    }
+  }
+  return counts;
+}
+
+/**
+ * Instant synchronous (<20ms) full-game scan so Game Over breakdown
+ * and AnalysisScreen controls are responsive from millisecond zero.
+ */
+export function quickAnalyzeMatch(movesSan: string[], playerColor: 'w' | 'b' = 'w'): {
   whiteAccuracy: number;
   blackAccuracy: number;
+  counts: ClassificationCounts;
   moves: AnalyzedMove[];
 } {
   const chess = new Chess();
@@ -648,7 +685,7 @@ export function analyzeMatchLocally(movesSan: string[], playerColor: 'w' | 'b' =
   const bAcc: number[] = [];
 
   for (let i = 0; i < movesSan.length; i++) {
-    const item = analyzeSinglePly(chess, movesSan[i], i, playerColor);
+    const item = analyzeSinglePly(chess, movesSan[i], i, playerColor, true);
     if (!item) break;
     if (item.turn === 'w') wAcc.push(item.accuracy);
     else bAcc.push(item.accuracy);
@@ -656,12 +693,50 @@ export function analyzeMatchLocally(movesSan: string[], playerColor: 'w' | 'b' =
   }
 
   const avg = (arr: number[]) => (arr.length ? Number((arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(1)) : 0);
-  return { whiteAccuracy: avg(wAcc), blackAccuracy: avg(bAcc), moves: analyzed };
+  return {
+    whiteAccuracy: avg(wAcc),
+    blackAccuracy: avg(bAcc),
+    counts: countClassifications(analyzed, playerColor),
+    moves: analyzed,
+  };
 }
 
-export async function analyzeMatchLocallyAsync(movesSan: string[], playerColor: 'w' | 'b' = 'w'): Promise<{
+export function analyzeMatchLocally(movesSan: string[], playerColor: 'w' | 'b' = 'w'): {
   whiteAccuracy: number;
   blackAccuracy: number;
+  counts: ClassificationCounts;
+  moves: AnalyzedMove[];
+} {
+  const chess = new Chess();
+  const analyzed: AnalyzedMove[] = [];
+  const wAcc: number[] = [];
+  const bAcc: number[] = [];
+
+  for (let i = 0; i < movesSan.length; i++) {
+    const item = analyzeSinglePly(chess, movesSan[i], i, playerColor, false);
+    if (!item) break;
+    if (item.turn === 'w') wAcc.push(item.accuracy);
+    else bAcc.push(item.accuracy);
+    analyzed.push(item);
+  }
+
+  const avg = (arr: number[]) => (arr.length ? Number((arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(1)) : 0);
+  return {
+    whiteAccuracy: avg(wAcc),
+    blackAccuracy: avg(bAcc),
+    counts: countClassifications(analyzed, playerColor),
+    moves: analyzed,
+  };
+}
+
+export async function analyzeMatchLocallyAsync(
+  movesSan: string[],
+  playerColor: 'w' | 'b' = 'w',
+  onProgress?: (done: number, total: number) => void
+): Promise<{
+  whiteAccuracy: number;
+  blackAccuracy: number;
+  counts: ClassificationCounts;
   moves: AnalyzedMove[];
 }> {
   const chess = new Chess();
@@ -670,18 +745,23 @@ export async function analyzeMatchLocallyAsync(movesSan: string[], playerColor: 
   const bAcc: number[] = [];
 
   for (let i = 0; i < movesSan.length; i++) {
-    const item = analyzeSinglePly(chess, movesSan[i], i, playerColor);
+    const item = analyzeSinglePly(chess, movesSan[i], i, playerColor, false);
     if (!item) break;
     if (item.turn === 'w') wAcc.push(item.accuracy);
     else bAcc.push(item.accuracy);
     analyzed.push(item);
-    if (i % 3 === 2) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    }
+    onProgress?.(i + 1, movesSan.length);
+    // Yield after every ply so React Native animations & taps NEVER freeze
+    await new Promise((resolve) => setTimeout(resolve, 0));
   }
 
   const avg = (arr: number[]) => (arr.length ? Number((arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(1)) : 0);
-  return { whiteAccuracy: avg(wAcc), blackAccuracy: avg(bAcc), moves: analyzed };
+  return {
+    whiteAccuracy: avg(wAcc),
+    blackAccuracy: avg(bAcc),
+    counts: countClassifications(analyzed, playerColor),
+    moves: analyzed,
+  };
 }
 
 export const FALLBACK_ARTICLES: ChessArticle[] = [
