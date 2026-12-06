@@ -20,7 +20,7 @@ interface ChessPieceSvgProps {
   is3D?: boolean;
 }
 
-export function ChessPieceSvg({
+export const ChessPieceSvg = React.memo(function ChessPieceSvg({
   type,
   color,
   size,
@@ -317,4 +317,4 @@ export function ChessPieceSvg({
       </Svg>
     </View>
   );
-}
+});

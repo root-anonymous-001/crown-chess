@@ -254,6 +254,25 @@ export function AnalysisScreen() {
   const boardSize = Math.min(width - 58, 336);
   const classMeta = currentMove ? CLASSIFICATION_META[currentMove.classification] : null;
 
+  const getPlyThinkSec = (plyIdx: number): string | null => {
+    if (plyIdx < 0) return null;
+    const directMs = match?.allPlyTimesMs?.[plyIdx];
+    if (typeof directMs === 'number' && directMs > 0) {
+      return `${(directMs / 1000).toFixed(1)}s`;
+    }
+    const plyColor: 'w' | 'b' = plyIdx % 2 === 0 ? 'w' : 'b';
+    const userCol: 'w' | 'b' = match?.playerColor || 'w';
+    if (plyColor === userCol) {
+      const userOrder = Math.floor(plyIdx / 2);
+      const userMs = match?.moveTimesMs?.[userOrder];
+      if (typeof userMs === 'number' && userMs > 0) {
+        return `${(userMs / 1000).toFixed(1)}s`;
+      }
+    }
+    return null;
+  };
+  const currentMoveThinkSec = getPlyThinkSec(plyIndex);
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: palette.bg }]}>
       <View style={styles.header}>
@@ -425,6 +444,7 @@ export function AnalysisScreen() {
           {moves.map((m, idx) => {
             const active = idx === plyIndex;
             const meta = CLASSIFICATION_META[m.classification];
+            const sec = getPlyThinkSec(idx);
             return (
               <Pressable
                 key={`${m.ply}_${m.san}`}
@@ -443,6 +463,11 @@ export function AnalysisScreen() {
                 {meta && (
                   <Text style={{ color: active ? palette.primaryText : meta.color, fontSize: 10.5, fontWeight: '900' }}>
                     {meta.symbol}
+                  </Text>
+                )}
+                {sec && (
+                  <Text style={{ color: active ? palette.primaryText : palette.textMuted, fontSize: 10, fontWeight: '700' }}>
+                    {sec}
                   </Text>
                 )}
               </Pressable>
@@ -469,6 +494,7 @@ export function AnalysisScreen() {
               </View>
               <Text style={{ color: palette.text, fontWeight: '900', fontSize: 15 }}>
                 {currentMove.san} ({currentMove.evalDisplay})
+                {currentMoveThinkSec ? ` • ⏱ ${currentMoveThinkSec}` : ''}
               </Text>
             </View>
 

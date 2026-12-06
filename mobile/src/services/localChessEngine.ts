@@ -446,6 +446,123 @@ function findHangingTargets(chess: Chess, defenderColor: 'w' | 'b') {
   return out;
 }
 
+function analyzeSinglePlyFast(
+  chess: Chess,
+  san: string,
+  i: number,
+  playerColor: 'w' | 'b' = 'w'
+): AnalyzedMove | null {
+  const fenBefore = chess.fen();
+  const turn = chess.turn();
+  const oppTurn = turn === 'w' ? 'b' : 'w';
+  const sign = turn === 'w' ? 1 : -1;
+  const evalBefore = evaluateStaticCp(chess);
+
+  const played = chess.move(san);
+  if (!played) return null;
+
+  const isMateDelivered = chess.isCheckmate();
+  const fenAfter = chess.fen();
+  const evalAfter = isMateDelivered ? (turn === 'w' ? 10000 : -10000) : evaluateStaticCp(chess);
+  const movedPiece = PIECE_NAMES[played.piece];
+  const captured = played.captured ? PIECE_NAMES[played.captured] : null;
+  const ownHanging = findHangingTargets(chess, turn);
+  const oppHanging = findHangingTargets(chess, oppTurn);
+
+  const isSacrifice =
+    chess.isAttacked(played.to, oppTurn) &&
+    !chess.isAttacked(played.to, turn) &&
+    VAL[played.piece] > (played.captured ? VAL[played.captured] : 0) + 100;
+
+  const dropPenalty =
+    ownHanging.length > 0 ? Math.min(600, Math.round(ownHanging[0].val * 0.45)) : 0;
+  const evalDrop = Math.max(0, (evalBefore - evalAfter) * sign);
+  const cpLoss = isMateDelivered ? 0 : isSacrifice ? 0 : Math.max(0, evalDrop + dropPenalty);
+  const acc = isMateDelivered ? 100 : Math.max(15, Math.min(100, 100 * Math.exp(-0.0029 * cpLoss)));
+
+  let classification: MoveClassification = 'Good';
+  if (isMateDelivered) classification = isSacrifice ? 'Brilliant' : 'Best';
+  else if (i < 8 && cpLoss <= 35) classification = 'Book';
+  else if (isSacrifice && evalDrop <= 40) classification = 'Brilliant';
+  else if (cpLoss <= 15) classification = 'Best';
+  else if (cpLoss <= 45) classification = 'Great';
+  else if (cpLoss <= 90) classification = 'Good';
+  else if (cpLoss <= 165) classification = 'Inaccuracy';
+  else if (cpLoss <= 300) classification = 'Mistake';
+  else classification = 'Blunder';
+
+  const motifs: string[] = [];
+  if (isMateDelivered) motifs.push('Checkmate');
+  else if (chess.inCheck()) motifs.push('Check');
+  if (captured) motifs.push(`Captures ${captured}`);
+  if (played.flags.includes('k') || played.flags.includes('q')) motifs.push('King Safety');
+  if (['d4', 'd5', 'e4', 'e5'].includes(played.to)) motifs.push('Central Control');
+  if (oppHanging.length > 0) motifs.push(`Attacks ${oppHanging[0].piece} (${oppHanging[0].square})`);
+  if (ownHanging.length > 0) motifs.push(`Leaves ${ownHanging[0].piece} (${ownHanging[0].square}) loose`);
+
+  const evalDisplay = formatEval(evalAfter, isMateDelivered ? 0 : null);
+  const isUserMove = turn === playerColor;
+
+  const whyPlayed = isUserMove
+    ? isMateDelivered
+      ? `Checkmate!! ${played.san} ne opponent ke Raja ko saare escape squares se lock kar diya!`
+      : captured
+      ? `Tune ${played.san} se ${played.to} par ${captured} capture kiya${chess.inCheck() ? ' + check!' : '.'}`
+      : `Tune ${played.san} se ${movedPiece} ko ${played.to} par activate kiya${chess.inCheck() ? ' (with check!)' : '.'}`
+    : isMateDelivered
+    ? `Alert: Opponent ne ${played.san} khelkar CHECKMATE kar diya — tumhara Raja box ho gaya.`
+    : captured
+    ? `Opponent ne ${played.san} se ${played.to} par tumhara ${captured} kaat liya${chess.inCheck() ? ' + check!' : '.'}`
+    : `Opponent ne ${played.san} se ${movedPiece} ko ${played.to} par launch kiya.`;
+
+  const whatItDoes = !isUserMove
+    ? isMateDelivered
+      ? 'Checkmate Threat Missed! Agli baar king safety aur escape squares pehle scan karo.'
+      : ['Blunder', 'Mistake', 'Inaccuracy'].includes(classification)
+      ? `Mauka mil gaya boss!! Opponent ki slip (${evalDisplay}) par Mikhail Tal style attack dhoondho.`
+      : `Opponent ne solid chaal chali (${evalDisplay}) — Magnus Carlsen patience ke saath defense hold karo.`
+    : classification === 'Brilliant'
+    ? `Mikhail Tal style brilliance!! ${played.san} ne board par storm laa diya (${evalDisplay}).`
+    : ['Best', 'Great', 'Book'].includes(classification)
+    ? `Carlsen & Gukesh level precision (${evalDisplay}) — strong piece control bana hua hai.`
+    : classification === 'Good'
+    ? `Practical chaal (${evalDisplay}); center aur king safety par focus rakho.`
+    : `Ruko boss! (${evalDisplay}): ${
+        ownHanging.length > 0
+          ? `${ownHanging[0].square} par apna ${ownHanging[0].piece} loose chhut gaya.`
+          : `${(cpLoss / 100).toFixed(1)} pawn ka tactical slip ho gaya.`
+      }`;
+
+  return {
+    ply: i + 1,
+    moveNumber: Math.floor(i / 2) + 1,
+    turn,
+    san: played.san,
+    uci: `${played.from}${played.to}${played.promotion || ''}`,
+    from: played.from,
+    to: played.to,
+    bestUci: null,
+    bestSan: played.san,
+    evalCp: evalAfter,
+    mateIn: isMateDelivered ? 0 : null,
+    evalDisplay,
+    cpLoss: Math.round(cpLoss),
+    accuracy: Number(acc.toFixed(1)),
+    classification,
+    motifs,
+    explanation: {
+      headline: isUserMove ? `Your Move (${classification}): ${played.san}` : `Opponent (${classification}): ${played.san}`,
+      whyPlayed,
+      whatItDoes,
+      tacticalNote: motifs.join(' • ') || 'Positional balance',
+      betterAlternative: !isUserMove ? 'Stay alert on opponent threats!' : 'AI Deep Scan dabao for full GM refutation line.',
+      source: 'on-device-fast',
+    },
+    fenBefore,
+    fenAfter,
+  };
+}
+
 function analyzeSinglePly(
   chess: Chess,
   san: string,
@@ -453,6 +570,9 @@ function analyzeSinglePly(
   playerColor: 'w' | 'b' = 'w',
   fastMode = false
 ): AnalyzedMove | null {
+  if (fastMode) {
+    return analyzeSinglePlyFast(chess, san, i, playerColor);
+  }
   const fenBefore = chess.fen();
   const turn = chess.turn();
   const oppTurn = turn === 'w' ? 'b' : 'w';

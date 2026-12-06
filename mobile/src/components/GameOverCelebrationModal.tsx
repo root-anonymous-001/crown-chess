@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
@@ -129,27 +129,40 @@ export function GameOverCelebrationModal({
 
   const isStalemate = reason.toLowerCase().includes('stalemate');
   const isAborted = reason.toLowerCase().includes('abort');
-  const headline =
-    result === 'win'
-      ? 'VICTORY!'
-      : isAborted
-      ? 'MATCH ABORTED'
+  const isLocal1v1 = Boolean(savedMatch?.isLocal1v1);
+  const headline = isLocal1v1
+    ? result === 'win'
+      ? 'WHITE WINS!'
+      : result === 'loss'
+      ? 'BLACK WINS!'
       : isStalemate
       ? 'STALEMATE • DRAW'
-      : result === 'draw'
-      ? 'MATCH DRAWN'
-      : 'DEFEAT';
+      : 'MATCH DRAWN'
+    : result === 'win'
+    ? 'VICTORY!'
+    : isAborted
+    ? 'MATCH ABORTED'
+    : isStalemate
+    ? 'STALEMATE • DRAW'
+    : result === 'draw'
+    ? 'MATCH DRAWN'
+    : 'DEFEAT';
 
-  const subtitle =
-    result === 'win'
-      ? `You won via ${reason}`
-      : isAborted
-      ? `Unrated (${reason})`
-      : isStalemate
-      ? 'Draw by Stalemate — No legal moves remaining!'
-      : result === 'draw'
-      ? `Game drawn (${reason})`
-      : `Lost via ${reason}`;
+  const subtitle = isLocal1v1
+    ? result === 'win'
+      ? `White (Player 1) won via ${reason}`
+      : result === 'loss'
+      ? `Black (Player 2) won via ${reason}`
+      : `Game drawn (${reason})`
+    : result === 'win'
+    ? `You won via ${reason}`
+    : isAborted
+    ? `Unrated (${reason})`
+    : isStalemate
+    ? 'Draw by Stalemate — No legal moves remaining!'
+    : result === 'draw'
+    ? `Game drawn (${reason})`
+    : `Lost via ${reason}`;
 
   const gradColors: [string, string] =
     result === 'win'
@@ -209,7 +222,7 @@ export function GameOverCelebrationModal({
             <Text style={styles.subtitle}>{subtitle}</Text>
           </LinearGradient>
 
-          <View style={styles.body}>
+          <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
             {/* Stats Summary Row */}
             <View style={styles.summaryRow}>
               <View style={[styles.statPill, { backgroundColor: palette.bgElevated }]}>
@@ -220,9 +233,11 @@ export function GameOverCelebrationModal({
               </View>
               {myAcc !== null && myAcc > 0 && (
                 <View style={[styles.statPill, { backgroundColor: palette.bgElevated }]}>
-                  <Text style={{ color: palette.textMuted, fontSize: 10.5 }}>Accuracy</Text>
-                  <Text style={{ color: palette.primary, fontWeight: '900', fontSize: 15 }}>
-                    {myAcc}%
+                  <Text style={{ color: palette.textMuted, fontSize: 10.5 }}>
+                    {isLocal1v1 ? 'White / Black' : 'Accuracy'}
+                  </Text>
+                  <Text style={{ color: palette.primary, fontWeight: '900', fontSize: 14 }}>
+                    {isLocal1v1 ? `${savedMatch?.whiteAccuracy}% / ${savedMatch?.blackAccuracy}%` : `${myAcc}%`}
                   </Text>
                 </View>
               )}
@@ -238,7 +253,7 @@ export function GameOverCelebrationModal({
                   </Text>
                 </View>
               )}
-              {savedMatch && (
+              {savedMatch && !isLocal1v1 && (
                 <View style={[styles.statPill, { backgroundColor: palette.bgElevated }]}>
                   <Text style={{ color: palette.textMuted, fontSize: 10.5 }}>Rating</Text>
                   <Text
@@ -250,7 +265,7 @@ export function GameOverCelebrationModal({
                           ? '#EF4444'
                           : '#F59E0B',
                       fontWeight: '900',
-                      fontSize: 15,
+                      fontSize: 14,
                     }}
                   >
                     {savedMatch.eloAfter} ({savedMatch.eloDelta >= 0 ? `+${savedMatch.eloDelta}` : savedMatch.eloDelta})
@@ -259,9 +274,11 @@ export function GameOverCelebrationModal({
               )}
             </View>
 
-            {/* Chess.com Style Move Quality Breakdown (Brilliant, Great, Best, Book, Good, Inaccuracy, Mistake, Blunder) */}
+            {/* Chess.com-Style Side-by-Side 2-Player Comparison Table */}
             {!isAborted && (savedMatch?.classificationCounts || (savedMatch?.analyzedMoves?.length || 0) > 0) && (() => {
-              const countsMap = savedMatch?.classificationCounts || {
+              const pCol = isLocal1v1 ? 'w' : savedMatch?.playerColor || 'w';
+              const oCol = pCol === 'w' ? 'b' : 'w';
+              const makeCounts = () => ({
                 Brilliant: 0,
                 Great: 0,
                 Best: 0,
@@ -270,42 +287,80 @@ export function GameOverCelebrationModal({
                 Inaccuracy: 0,
                 Mistake: 0,
                 Blunder: 0,
-              };
-              if (!savedMatch?.classificationCounts && Array.isArray(savedMatch?.analyzedMoves)) {
-                const pCol = savedMatch.playerColor || 'w';
+              });
+              const myCounts = makeCounts();
+              const oppCounts = makeCounts();
+              if (Array.isArray(savedMatch?.analyzedMoves) && savedMatch.analyzedMoves.length > 0) {
                 for (const mv of savedMatch.analyzedMoves) {
-                  if (mv.turn === pCol && mv.classification in countsMap) {
-                    countsMap[mv.classification as keyof typeof countsMap] += 1;
+                  if (mv.turn === pCol && mv.classification in myCounts) {
+                    myCounts[mv.classification as keyof typeof myCounts] += 1;
+                  } else if (mv.turn === oCol && mv.classification in oppCounts) {
+                    oppCounts[mv.classification as keyof typeof oppCounts] += 1;
                   }
                 }
+              } else if (savedMatch?.classificationCounts) {
+                Object.assign(myCounts, savedMatch.classificationCounts);
               }
+
+              const plyTimes = savedMatch?.allPlyTimesMs || [];
+              let mySum = 0;
+              let myN = 0;
+              let oppSum = 0;
+              let oppN = 0;
+              for (let idx = 0; idx < plyTimes.length; idx++) {
+                const ms = plyTimes[idx];
+                if (!ms || ms <= 0) continue;
+                const turn = idx % 2 === 0 ? 'w' : 'b';
+                if (turn === pCol) {
+                  mySum += ms;
+                  myN += 1;
+                } else {
+                  oppSum += ms;
+                  oppN += 1;
+                }
+              }
+              const myAvgPace =
+                myN > 0
+                  ? `${(mySum / myN / 1000).toFixed(1)}s`
+                  : savedMatch?.moveTimesMs?.length
+                  ? `${(savedMatch.moveTimesMs.reduce((a, b) => a + b, 0) / savedMatch.moveTimesMs.length / 1000).toFixed(1)}s`
+                  : '—';
+              const oppAvgPace = oppN > 0 ? `${(oppSum / oppN / 1000).toFixed(1)}s` : '—';
+
+              const leftAcc = pCol === 'w' ? savedMatch?.whiteAccuracy || 0 : savedMatch?.blackAccuracy || 0;
+              const rightAcc = oCol === 'w' ? savedMatch?.whiteAccuracy || 0 : savedMatch?.blackAccuracy || 0;
+              const leftLabel = isLocal1v1 ? 'White (P1)' : 'You';
+              const rightLabel = isLocal1v1 ? 'Black (P2)' : (savedMatch?.opponentName || 'Opponent').split(' ')[0];
+
+              const rows: Array<{ label: string; color: string; l: string | number; r: string | number }> = [
+                { label: 'Accuracy', color: palette.primary, l: `${leftAcc}%`, r: `${rightAcc}%` },
+                { label: 'Avg Pace', color: palette.accent, l: myAvgPace, r: oppAvgPace },
+                { label: '!! Brilliant', color: '#22D3EE', l: myCounts.Brilliant, r: oppCounts.Brilliant },
+                { label: '! Great', color: '#38BDF8', l: myCounts.Great, r: oppCounts.Great },
+                { label: '★ Best', color: '#22C55E', l: myCounts.Best, r: oppCounts.Best },
+                { label: '📖 Book', color: '#C084FC', l: myCounts.Book, r: oppCounts.Book },
+                { label: '✓ Good', color: '#86EFAC', l: myCounts.Good, r: oppCounts.Good },
+                { label: '?! Inacc', color: '#FACC15', l: myCounts.Inaccuracy, r: oppCounts.Inaccuracy },
+                { label: '? Mistake', color: '#FB923C', l: myCounts.Mistake, r: oppCounts.Mistake },
+                { label: '?? Blunder', color: '#EF4444', l: myCounts.Blunder, r: oppCounts.Blunder },
+              ];
+
               return (
-                <View style={styles.breakdownGrid}>
-                  {(
-                    [
-                      { key: 'Brilliant', label: '!! Brilliant', color: '#22D3EE' },
-                      { key: 'Great', label: '! Great', color: '#38BDF8' },
-                      { key: 'Best', label: '★ Best', color: '#22C55E' },
-                      { key: 'Book', label: '📖 Book', color: '#C084FC' },
-                      { key: 'Good', label: '✓ Good', color: '#86EFAC' },
-                      { key: 'Inaccuracy', label: '?! Inacc', color: '#FACC15' },
-                      { key: 'Mistake', label: '? Mistake', color: '#FB923C' },
-                      { key: 'Blunder', label: '?? Blunder', color: '#EF4444' },
-                    ] as const
-                  ).map((item) => (
-                    <View
-                      key={item.key}
-                      style={[
-                        styles.breakdownChip,
-                        { backgroundColor: palette.bgElevated, borderColor: `${item.color}44` },
-                      ]}
-                    >
-                      <Text style={{ color: item.color, fontSize: 10.5, fontWeight: '900' }}>
-                        {item.label}
-                      </Text>
-                      <Text style={{ color: palette.text, fontSize: 13, fontWeight: '900' }}>
-                        {countsMap[item.key] ?? 0}
-                      </Text>
+                <View style={[styles.compareBox, { backgroundColor: palette.bgElevated, borderColor: palette.cardBorder }]}>
+                  <View style={[styles.compareRow, { borderBottomWidth: 1, borderBottomColor: palette.cardBorder, paddingBottom: 6, marginBottom: 4 }]}>
+                    <Text style={[styles.cmpSide, { color: palette.primary, fontWeight: '900' }]} numberOfLines={1}>
+                      {leftLabel}
+                    </Text>
+                    <Text style={[styles.cmpMid, { color: palette.textMuted }]}>VS MATCH STATS</Text>
+                    <Text style={[styles.cmpSide, { color: palette.accent, fontWeight: '900' }]} numberOfLines={1}>
+                      {rightLabel}
+                    </Text>
+                  </View>
+                  {rows.map((r) => (
+                    <View key={r.label} style={styles.compareRow}>
+                      <Text style={[styles.cmpSide, { color: palette.text, fontWeight: '900' }]}>{r.l}</Text>
+                      <Text style={[styles.cmpMid, { color: r.color, fontWeight: '900' }]}>{r.label}</Text>
+                      <Text style={[styles.cmpSide, { color: palette.text, fontWeight: '900' }]}>{r.r}</Text>
                     </View>
                   ))}
                 </View>
@@ -391,7 +446,7 @@ export function GameOverCelebrationModal({
                 </Text>
               </Pressable>
             </View>
-          </View>
+          </ScrollView>
         </Animated.View>
       </View>
     </Modal>
@@ -482,6 +537,29 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
+  },
+  compareBox: {
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 5,
+  },
+  compareRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  cmpSide: {
+    width: '28%',
+    textAlign: 'center',
+    fontSize: 12.5,
+  },
+  cmpMid: {
+    width: '44%',
+    textAlign: 'center',
+    fontSize: 11,
+    fontWeight: '800',
   },
   noticeBox: {
     padding: 10,

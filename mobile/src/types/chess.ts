@@ -148,6 +148,7 @@ export interface MatchRecord {
   mode: TimeCategory;
   timeControl: string;
   isBot: boolean;
+  isLocal1v1?: boolean;
   isPlacementTest?: boolean;
   isRated?: boolean;
   botElo?: number;
@@ -164,6 +165,7 @@ export interface MatchRecord {
   blackAccuracy: number;
   movesSan: string[];
   moveTimesMs?: number[];
+  allPlyTimesMs?: number[];
   classificationCounts?: ClassificationCounts;
   pgn?: string;
   analyzedMoves?: AnalyzedMove[];

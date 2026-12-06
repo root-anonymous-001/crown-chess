@@ -37,6 +37,8 @@ export function HomeScreen() {
   const [botElo, setBotElo] = useState(userProfile?.elo || 700);
   const [botColor, setBotColor] = useState<'w' | 'b'>('w');
   const [sliderWidth, setSliderWidth] = useState(260);
+  const [local1v1Tc, setLocal1v1Tc] = useState('10+0');
+  const [local1v1Flip, setLocal1v1Flip] = useState(false);
 
   const [articles, setArticles] = useState<ChessArticle[]>([]);
   const [recentGames, setRecentGames] = useState<MatchRecord[]>([]);
@@ -47,25 +49,30 @@ export function HomeScreen() {
   const [searchModalOpen, setSearchModalOpen] = useState(false);
 
   const loadDashboard = useCallback(
-    async (seed = refreshSeed) => {
-      const [arts, games] = await Promise.all([
-        fetchArticles(seed),
-        userProfile ? fetchLast30Matches(userProfile.uid) : Promise.resolve([]),
-      ]);
-      setArticles(arts);
-      setRecentGames(games.slice(0, 5));
+    async (seed = refreshSeed, force = false) => {
+      const gamesPromise = userProfile
+        ? fetchLast30Matches(userProfile.uid, force)
+        : Promise.resolve([]);
+      if (force || articles.length === 0) {
+        const [arts, games] = await Promise.all([fetchArticles(seed), gamesPromise]);
+        setArticles(arts);
+        setRecentGames(games.slice(0, 5));
+      } else {
+        const games = await gamesPromise;
+        setRecentGames(games.slice(0, 5));
+      }
     },
-    [refreshSeed, userProfile]
+    [refreshSeed, userProfile, articles.length]
   );
 
   useEffect(() => {
     warmCloudServer();
-    loadDashboard(0);
+    loadDashboard(0, false);
   }, []);
 
   useFocusEffect(
     useCallback(() => {
-      loadDashboard(refreshSeed);
+      loadDashboard(refreshSeed, false);
     }, [loadDashboard, refreshSeed])
   );
 
@@ -73,7 +80,7 @@ export function HomeScreen() {
     setRefreshing(true);
     const nextSeed = refreshSeed + 1;
     setRefreshSeed(nextSeed);
-    await loadDashboard(nextSeed);
+    await loadDashboard(nextSeed, true);
     setRefreshing(false);
   };
 
@@ -337,6 +344,78 @@ export function HomeScreen() {
               style={[styles.botPlayBtn, { backgroundColor: palette.accent }]}
             >
               <Text style={{ color: '#06131D', fontWeight: '900', fontSize: 14 }}>Challenge Bot</Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Play 1 v 1 (Same Phone Pass & Play — Aamne-Saamne!) */}
+        <View style={[styles.card, { backgroundColor: palette.card, borderColor: '#A855F7' }]}>
+          <View style={styles.cardTitleRow}>
+            <Ionicons name="people" size={19} color="#C084FC" />
+            <Text style={[styles.cardTitle, { color: palette.text }]}>Play 1 v 1 • Same Phone</Text>
+            <View style={{ backgroundColor: 'rgba(168, 85, 247, 0.16)', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 }}>
+              <Text style={{ color: '#C084FC', fontSize: 10.5, fontWeight: '900' }}>PASS &amp; PLAY</Text>
+            </View>
+          </View>
+          <Text style={{ color: palette.textMuted, fontSize: 12, marginBottom: 10 }}>
+            Dost ke saath ek hi phone par aamne-saamne baith kar khelo — 100% offline, instant moves!
+          </Text>
+
+          <View style={styles.optionsRow}>
+            {(['No Timer', '3+0', '5+0', '10+0'] as const).map((tc) => {
+              const active = local1v1Tc === tc;
+              return (
+                <Pressable
+                  key={`1v1_${tc}`}
+                  onPress={() => setLocal1v1Tc(tc)}
+                  style={[
+                    styles.optChip,
+                    {
+                      backgroundColor: active ? 'rgba(168, 85, 247, 0.22)' : palette.bgElevated,
+                      borderColor: active ? '#C084FC' : palette.cardBorder,
+                    },
+                  ]}
+                >
+                  <Text style={{ color: active ? '#C084FC' : palette.textMuted, fontSize: 11, fontWeight: '800' }}>
+                    {tc}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={styles.botFooter}>
+            <Pressable
+              onPress={() => setLocal1v1Flip((f) => !f)}
+              style={[
+                styles.colorToggle,
+                {
+                  backgroundColor: local1v1Flip ? 'rgba(168, 85, 247, 0.18)' : palette.bgElevated,
+                  borderColor: local1v1Flip ? '#C084FC' : palette.cardBorder,
+                },
+              ]}
+            >
+              <Ionicons name="sync-outline" size={15} color={local1v1Flip ? '#C084FC' : palette.textMuted} />
+              <Text style={{ color: local1v1Flip ? '#C084FC' : palette.text, fontSize: 12, fontWeight: '700' }}>
+                Auto-Flip: {local1v1Flip ? 'ON' : 'OFF'}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() =>
+                navigation.navigate('Match', {
+                  mode: 'local1v1',
+                  timeControl: local1v1Tc === 'No Timer' ? '99+0' : local1v1Tc,
+                  category: 'blitz',
+                  playerColor: 'w',
+                  isRated: false,
+                  autoFlip: local1v1Flip,
+                })
+              }
+              style={[styles.botPlayBtn, { backgroundColor: '#A855F7', flexDirection: 'row', gap: 6 }]}
+            >
+              <Ionicons name="people-circle" size={18} color="#FFFFFF" />
+              <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 14 }}>Play 1 v 1</Text>
             </Pressable>
           </View>
         </View>

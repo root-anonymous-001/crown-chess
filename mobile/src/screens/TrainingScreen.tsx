@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -53,11 +53,21 @@ export function TrainingScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadTraining();
+    if (userProfile) {
+      const [games, bril] = await Promise.all([
+        fetchLast30Matches(userProfile.uid, true),
+        fetchBrilliantMoments(userProfile.uid),
+      ]);
+      setRecentGames(games);
+      setBrilliantList(bril);
+    }
     setRefreshing(false);
   };
 
-  const report = buildPersonalTrainingReport(recentGames, userProfile?.elo || 400);
+  const report = useMemo(
+    () => buildPersonalTrainingReport(recentGames, userProfile?.elo || 400),
+    [recentGames, userProfile?.elo]
+  );
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: palette.bg }]} edges={['top']}>

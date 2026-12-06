@@ -34,6 +34,13 @@ const LOCAL_MATCHES_KEY = 'crownchess_matches_v1_';
 const LOCAL_BRILLIANT_KEY = 'crownchess_brilliant_v1_';
 const LOCAL_PROFILE_KEY = 'crownchess_profile_v1_';
 
+// Instant RAM cache so View All Stats & tab switches open in <1ms without blocking on Firestore/disk
+const MATCHES_MEM_CACHE = new Map<string, { rows: MatchRecord[]; fetchedAt: number }>();
+
+export function getCachedMatchesFromMemory(uid: string): MatchRecord[] {
+  return MATCHES_MEM_CACHE.get(uid)?.rows || [];
+}
+
 export function computeEloDelta(playerElo: number, opponentElo: number, score: 1 | 0.5 | 0): number {
   const expected = 1 / (1 + Math.pow(10, (opponentElo - playerElo) / 400));
   const k = playerElo < 1800 ? 32 : playerElo < 2400 ? 24 : 16;
@@ -380,9 +387,11 @@ export async function saveMatchAndUpdateStats(
   };
 
   await AsyncStorage.setItem(`${LOCAL_PROFILE_KEY}${profile.uid}`, JSON.stringify(updatedProfile));
-  const rawList = await AsyncStorage.getItem(`${LOCAL_MATCHES_KEY}${profile.uid}`);
-  const existing: MatchRecord[] = rawList ? JSON.parse(rawList) : [];
+  const memExisting = MATCHES_MEM_CACHE.get(profile.uid)?.rows;
+  const rawList = memExisting ? null : await AsyncStorage.getItem(`${LOCAL_MATCHES_KEY}${profile.uid}`);
+  const existing: MatchRecord[] = memExisting || (rawList ? JSON.parse(rawList) : []);
   const next30 = [savedMatch, ...existing].slice(0, 100);
+  MATCHES_MEM_CACHE.set(profile.uid, { rows: next30, fetchedAt: Date.now() });
   await AsyncStorage.setItem(`${LOCAL_MATCHES_KEY}${profile.uid}`, JSON.stringify(next30));
 
   if (brilliantMoments && brilliantMoments.length > 0) {
@@ -430,10 +439,18 @@ export async function saveMatchAndUpdateStats(
 }
 
 export async function updateMatchAnalysisInStore(uid: string, matchId: string, patch: Partial<MatchRecord>) {
+  const mem = MATCHES_MEM_CACHE.get(uid);
+  if (mem) {
+    MATCHES_MEM_CACHE.set(uid, {
+      rows: mem.rows.map((m) => (m.id === matchId ? { ...m, ...patch } : m)),
+      fetchedAt: mem.fetchedAt,
+    });
+  }
   const rawList = await AsyncStorage.getItem(`${LOCAL_MATCHES_KEY}${uid}`);
   if (rawList) {
     const list: MatchRecord[] = JSON.parse(rawList);
     const updated = list.map((m) => (m.id === matchId ? { ...m, ...patch } : m));
+    MATCHES_MEM_CACHE.set(uid, { rows: updated, fetchedAt: Date.now() });
     await AsyncStorage.setItem(`${LOCAL_MATCHES_KEY}${uid}`, JSON.stringify(updated));
   }
   if (!uid.startsWith('guest_')) {
@@ -443,7 +460,31 @@ export async function updateMatchAnalysisInStore(uid: string, matchId: string, p
   }
 }
 
-export async function fetchLast30Matches(uid: string): Promise<MatchRecord[]> {
+export async function fetchLast30Matches(uid: string, forceRefresh = false): Promise<MatchRecord[]> {
+  const mem = MATCHES_MEM_CACHE.get(uid);
+  if (!forceRefresh && mem && Date.now() - mem.fetchedAt < 30000) {
+    return mem.rows;
+  }
+
+  // Return local AsyncStorage cache IMMEDIATELY (<5ms) so UI & buttons never wait on network!
+  const rawLocal = await AsyncStorage.getItem(`${LOCAL_MATCHES_KEY}${uid}`);
+  const localRows: MatchRecord[] = rawLocal ? JSON.parse(rawLocal) : [];
+  if (localRows.length > 0 && !forceRefresh) {
+    MATCHES_MEM_CACHE.set(uid, { rows: localRows, fetchedAt: Date.now() });
+    if (!uid.startsWith('guest_')) {
+      getDocs(query(collection(db, 'users', uid, 'matches'), orderBy('createdAt', 'desc'), limit(100)))
+        .then((snap) => {
+          const rows = snap.docs.map((d) => d.data() as MatchRecord);
+          if (rows.length > 0) {
+            MATCHES_MEM_CACHE.set(uid, { rows, fetchedAt: Date.now() });
+            AsyncStorage.setItem(`${LOCAL_MATCHES_KEY}${uid}`, JSON.stringify(rows)).catch(() => {});
+          }
+        })
+        .catch(() => {});
+    }
+    return localRows;
+  }
+
   if (!uid.startsWith('guest_')) {
     try {
       const q = query(
@@ -454,13 +495,14 @@ export async function fetchLast30Matches(uid: string): Promise<MatchRecord[]> {
       const snap = await getDocs(q);
       const rows = snap.docs.map((d) => d.data() as MatchRecord);
       if (rows.length > 0) {
+        MATCHES_MEM_CACHE.set(uid, { rows, fetchedAt: Date.now() });
         await AsyncStorage.setItem(`${LOCAL_MATCHES_KEY}${uid}`, JSON.stringify(rows));
         return rows;
       }
     } catch {}
   }
-  const raw = await AsyncStorage.getItem(`${LOCAL_MATCHES_KEY}${uid}`);
-  return raw ? (JSON.parse(raw) as MatchRecord[]) : [];
+  MATCHES_MEM_CACHE.set(uid, { rows: localRows, fetchedAt: Date.now() });
+  return localRows;
 }
 
 export async function fetchBrilliantMoments(uid: string): Promise<BrilliantMoment[]> {

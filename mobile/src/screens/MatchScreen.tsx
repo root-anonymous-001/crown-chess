@@ -68,7 +68,7 @@ import { GameOverCelebrationModal } from '../components/GameOverCelebrationModal
 import { WebRtcVoiceBridge } from '../components/WebRtcVoiceBridge';
 
 export type MatchRouteParams = {
-  mode: 'bot' | 'online';
+  mode: 'bot' | 'online' | 'local1v1';
   timeControl: string;
   category: TimeCategory;
   botElo?: number;
@@ -78,6 +78,7 @@ export type MatchRouteParams = {
   eloRange?: 'any' | '100' | '250';
   isPlacementTest?: boolean;
   isTrainerMode?: boolean;
+  autoFlip?: boolean;
 };
 
 function formatClock(ms: number): string {
@@ -145,6 +146,8 @@ export function MatchScreen() {
     botElo: pendingTest?.claimedElo || 1000,
     isPlacementTest,
   };
+  const isLocal1v1 = !isPlacementTest && params.mode === 'local1v1';
+  const [autoFlip1v1, setAutoFlip1v1] = useState(Boolean(params.autoFlip));
 
   const { width } = useWindowDimensions();
   const {
@@ -181,14 +184,18 @@ export function MatchScreen() {
       ? `Placement Examiner (${initialBotElo})`
       : isTrainerMode
       ? `Johny the GM (${initialBotElo})`
+      : isLocal1v1
+      ? 'Player 2 (Black)'
       : params.mode === 'bot'
       ? `${getBotLabelForElo(initialBotElo)} (${initialBotElo})`
       : 'Searching...'
   );
   const [johnyFeedback, setJohnyFeedback] = useState<JohnyCoachFeedback | null>(null);
   const [trainerPaused, setTrainerPaused] = useState(false);
-  const [opponentElo, setOpponentElo] = useState(initialBotElo);
-  const [opponentUid, setOpponentUid] = useState(params.mode === 'bot' || isPlacementTest ? 'crown_bot' : '');
+  const [opponentElo, setOpponentElo] = useState(isLocal1v1 ? userProfile?.elo || 400 : initialBotElo);
+  const [opponentUid, setOpponentUid] = useState(
+    isLocal1v1 ? 'local_p2' : params.mode === 'bot' || isPlacementTest ? 'crown_bot' : ''
+  );
   const [onlineMatchId, setOnlineMatchId] = useState<string | null>(null);
   const [firestoreMatchId, setFirestoreMatchId] = useState<string | null>(null);
   const [searchingOnline, setSearchingOnline] = useState(!isPlacementTest && params.mode === 'online');
@@ -239,6 +246,7 @@ export function MatchScreen() {
   const [reviewPlyIndex, setReviewPlyIndex] = useState<number | null>(null);
   const lastTurnAtRef = useRef<number>(Date.now());
   const moveTimesRef = useRef<number[]>([]);
+  const allPlyTimesRef = useRef<number[]>([]);
   const gameEndedRef = useRef(false);
 
   const goExit = useCallback(() => {
@@ -304,13 +312,14 @@ export function MatchScreen() {
 
       const sanHistory = chessRef.current.history();
       const recordedTimes = [...moveTimesRef.current];
+      const allPlyTimes = [...allPlyTimesRef.current];
       const isAbort = reason.toLowerCase().includes('abort');
       const eloBefore = userProfile?.elo || 400;
       const score: 1 | 0.5 | 0 = result === 'win' ? 1 : result === 'draw' ? 0.5 : 0;
       const estimatedDelta =
         isAbort || params.isRated === false ? 0 : computeEloDelta(eloBefore, opponentElo, score);
 
-      // Instant <15ms pass so Move Breakdown & Accuracy display IMMEDIATELY on Victory/Loss/Draw!
+      // Instant <40ms static pass so Move Breakdown, Accuracy & 2P Comparison display at 0ms!
       const instantAnalysis =
         sanHistory.length > 0 && !isAbort ? quickAnalyzeMatch(sanHistory, myColor) : null;
 
@@ -319,6 +328,7 @@ export function MatchScreen() {
         mode: isBotActive ? 'bot' : params.category === 'bot' ? 'blitz' : params.category,
         timeControl: params.timeControl,
         isBot: isBotActive,
+        isLocal1v1,
         isPlacementTest,
         isRated: !isAbort && params.isRated !== false,
         botElo: isBotActive ? botElo : undefined,
@@ -332,6 +342,7 @@ export function MatchScreen() {
         blackAccuracy: instantAnalysis?.blackAccuracy || 0,
         movesSan: sanHistory,
         moveTimesMs: recordedTimes,
+        allPlyTimesMs: allPlyTimes,
         classificationCounts: instantAnalysis?.counts,
         analyzedMoves: instantAnalysis?.moves || [],
         brilliantMovesCount: instantAnalysis?.counts.Brilliant || 0,
@@ -416,6 +427,7 @@ export function MatchScreen() {
                 mode: isBotActive ? 'bot' : params.category === 'bot' ? 'blitz' : params.category,
                 timeControl: params.timeControl,
                 isBot: isBotActive,
+                isLocal1v1,
                 isPlacementTest,
                 isRated: params.isRated !== false,
                 botElo: isBotActive ? botElo : undefined,
@@ -429,6 +441,7 @@ export function MatchScreen() {
                 blackAccuracy: blackAcc,
                 movesSan: sanHistory,
                 moveTimesMs: recordedTimes,
+                allPlyTimesMs: allPlyTimes,
                 classificationCounts: counts,
                 analyzedMoves: localAna?.moves || [],
                 brilliantMovesCount: counts.Brilliant,
@@ -448,12 +461,19 @@ export function MatchScreen() {
               await updateMatchAnalysisInStore(activeProfile.uid, saved.savedMatch.id, {
                 classificationCounts: counts,
                 moveTimesMs: recordedTimes,
+                allPlyTimesMs: allPlyTimes,
               }).catch(() => {});
               setGameOverState((prev) =>
                 prev
                   ? {
                       ...prev,
-                      savedMatch: { ...saved.savedMatch, classificationCounts: counts, moveTimesMs: recordedTimes },
+                      savedMatch: {
+                        ...saved.savedMatch,
+                        isLocal1v1,
+                        classificationCounts: counts,
+                        moveTimesMs: recordedTimes,
+                        allPlyTimesMs: allPlyTimes,
+                      },
                       demotionTriggered: saved.demotionTriggered,
                       placementResult,
                     }
@@ -488,7 +508,8 @@ export function MatchScreen() {
     if (c.isCheckmate()) {
       const loser = c.turn();
       const winner = loser === 'w' ? 'b' : 'w';
-      finalizeMatch(winner === myColor ? 'win' : 'loss', 'Checkmate');
+      const didWin = isLocal1v1 ? winner === 'w' : winner === myColor;
+      finalizeMatch(didWin ? 'win' : 'loss', 'Checkmate');
     } else if (c.isStalemate()) {
       finalizeMatch('draw', 'Stalemate');
     } else if (c.isThreefoldRepetition()) {
@@ -499,7 +520,7 @@ export function MatchScreen() {
       finalizeMatch('draw', '50-Move / Draw');
     }
     return true;
-  }, [finalizeMatch, myColor]);
+  }, [finalizeMatch, myColor, isLocal1v1]);
 
   // Keep latest callbacks in refs so the Bot turn effect never cancels itself on unrelated re-renders
   const effectsRef = useRef(triggerMoveEffects);
@@ -550,8 +571,10 @@ export function MatchScreen() {
         }
 
         if (move) {
-          // Bot finished moving -> reset turn stopwatch so user's think time starts now
-          lastTurnAtRef.current = Date.now();
+          // Bot finished moving -> store bot ply duration & reset stopwatch for user's turn
+          const now = Date.now();
+          allPlyTimesRef.current.push(Math.max(100, now - lastTurnAtRef.current));
+          lastTurnAtRef.current = now;
           setReviewPlyIndex(null);
           setFen(c.fen());
           setMovesSan(c.history());
@@ -622,7 +645,9 @@ export function MatchScreen() {
             promotion: data.move.promotion || 'q',
           });
           if (mv) {
-            lastTurnAtRef.current = Date.now();
+            const now = Date.now();
+            allPlyTimesRef.current.push(Math.max(100, now - lastTurnAtRef.current));
+            lastTurnAtRef.current = now;
             setReviewPlyIndex(null);
             setFen(c.fen());
             setMovesSan(c.history());
@@ -800,7 +825,9 @@ export function MatchScreen() {
           lastMv = rebuilt.move(san);
         }
         if (lastMv) {
-          lastTurnAtRef.current = Date.now();
+          const now = Date.now();
+          allPlyTimesRef.current.push(Math.max(100, now - lastTurnAtRef.current));
+          lastTurnAtRef.current = now;
           setReviewPlyIndex(null);
           chessRef.current = rebuilt;
           setFen(rebuilt.fen());
@@ -953,9 +980,10 @@ export function MatchScreen() {
     };
   }, [searchingOnline, isBotActive, isPlacementTest, firestoreMatchId, onlineMatchId, myColor, serverUrlOverride]);
 
-  // Countdown Clock Ticker (strictly outside React state updater so Timeout NEVER freezes!)
+  // Countdown Clock Ticker (throttled to 1s UI updates above 10s so board/buttons never lag!)
   useEffect(() => {
     if (searchingOnline || gameEndedRef.current) return;
+    if (isLocal1v1 && params.timeControl === '99+0') return;
     const interval = setInterval(() => {
       if (gameEndedRef.current) {
         clearInterval(interval);
@@ -963,49 +991,60 @@ export function MatchScreen() {
       }
       const turn = chessRef.current.turn();
       if (turn === 'w') {
-        const nextW = Math.max(0, whiteTimeRef.current - 200);
+        const prevSec = Math.ceil(whiteTimeRef.current / 1000);
+        const nextW = Math.max(0, whiteTimeRef.current - 250);
         whiteTimeRef.current = nextW;
-        setWhiteTimeMs(nextW);
+        const nextSec = Math.ceil(nextW / 1000);
+        if (nextSec !== prevSec || nextW <= 10000) setWhiteTimeMs(nextW);
         if (nextW <= 0) {
           clearInterval(interval);
           if (firestoreMatchId) {
             finishFirestoreOnlineMatch(firestoreMatchId, 'b', 'Time Out').catch(() => {});
           }
-          finalizeRef.current(myColor === 'w' ? 'loss' : 'win', 'Time Out');
+          finalizeRef.current(isLocal1v1 ? 'loss' : myColor === 'w' ? 'loss' : 'win', 'Time Out');
         }
       } else {
-        const nextB = Math.max(0, blackTimeRef.current - 200);
+        const prevSec = Math.ceil(blackTimeRef.current / 1000);
+        const nextB = Math.max(0, blackTimeRef.current - 250);
         blackTimeRef.current = nextB;
-        setBlackTimeMs(nextB);
+        const nextSec = Math.ceil(nextB / 1000);
+        if (nextSec !== prevSec || nextB <= 10000) setBlackTimeMs(nextB);
         if (nextB <= 0) {
           clearInterval(interval);
           if (firestoreMatchId) {
             finishFirestoreOnlineMatch(firestoreMatchId, 'w', 'Time Out').catch(() => {});
           }
-          finalizeRef.current(myColor === 'b' ? 'loss' : 'win', 'Time Out');
+          finalizeRef.current(isLocal1v1 ? 'win' : myColor === 'b' ? 'loss' : 'win', 'Time Out');
         }
       }
-    }, 200);
+    }, 250);
     return () => clearInterval(interval);
-  }, [searchingOnline, myColor, firestoreMatchId]);
+  }, [searchingOnline, myColor, firestoreMatchId, isLocal1v1, params.timeControl]);
 
   const handlePlayerMove = (from: string, to: string, promotion?: 'q' | 'r' | 'b' | 'n') => {
     if (gameEndedRef.current || searchingOnline || trainerPaused) return;
     const c = chessRef.current;
-    if (c.turn() !== myColor) return;
+    if (!isLocal1v1 && c.turn() !== myColor) return;
 
     const fenBefore = c.fen();
     try {
       const move = c.move({ from, to, promotion: promotion || 'q' });
       if (!move) return;
       const now = Date.now();
-      moveTimesRef.current.push(Math.max(100, now - lastTurnAtRef.current));
+      const elapsed = Math.max(100, now - lastTurnAtRef.current);
+      allPlyTimesRef.current.push(elapsed);
+      if (!isLocal1v1 || move.color === 'w') {
+        moveTimesRef.current.push(elapsed);
+      }
       lastTurnAtRef.current = now;
       setReviewPlyIndex(null);
       setFen(c.fen());
       setMovesSan(c.history());
       setLastMove({ from: move.from, to: move.to });
       triggerMoveEffects(move, c);
+      if (isLocal1v1 && autoFlip1v1 && !c.isGameOver()) {
+        setFlipped(c.turn() === 'b');
+      }
 
       if (isTrainerMode && !c.isGameOver()) {
         const fb = evaluateJohnyTrainerMove(fenBefore, move.san, c.fen(), myColor);
@@ -1265,21 +1304,45 @@ export function MatchScreen() {
               ? 'Placement Test Match'
               : isTrainerMode
               ? 'Johny the GM Trainer'
+              : isLocal1v1
+              ? 'Play 1 v 1 (Same Phone)'
               : isBotActive
               ? 'Bot Arena'
               : 'Rated Match'}{' '}
-            • {params.timeControl}
+            • {params.timeControl === '99+0' ? 'No Timer' : params.timeControl}
           </Text>
           <Text style={[styles.headerSub, { color: palette.textMuted }]}>
             {botThinking
               ? 'Engine thinking...'
+              : isLocal1v1
+              ? currentTurn === 'w'
+                ? "White (Player 1)'s turn"
+                : "Black (Player 2)'s turn"
               : currentTurn === myColor
               ? 'Your turn'
               : "Opponent's turn"}
           </Text>
         </View>
 
-        {!isPlacementTest && !searchingOnline && (
+        {isLocal1v1 && (
+          <Pressable
+            onPress={() => setAutoFlip1v1((f) => !f)}
+            style={[
+              styles.voiceBtn,
+              {
+                backgroundColor: autoFlip1v1 ? 'rgba(168, 85, 247, 0.22)' : palette.card,
+                borderColor: autoFlip1v1 ? '#C084FC' : palette.cardBorder,
+              },
+            ]}
+          >
+            <Ionicons name="sync-outline" size={15} color={autoFlip1v1 ? '#C084FC' : palette.textMuted} />
+            <Text style={{ fontSize: 10.5, fontWeight: '800', color: autoFlip1v1 ? '#C084FC' : palette.text }}>
+              Flip
+            </Text>
+          </Pressable>
+        )}
+
+        {!isPlacementTest && !isLocal1v1 && !searchingOnline && (
           <Pressable
             onPress={() => {
               setUnreadChatCount(0);
@@ -1564,7 +1627,9 @@ export function MatchScreen() {
               </View>
             </View>
             <View style={[styles.clockBox, { backgroundColor: palette.bgElevated }]}>
-              <Text style={[styles.clockText, { color: palette.text }]}>{formatClock(topClock)}</Text>
+              <Text style={[styles.clockText, { color: palette.text }]}>
+                {params.timeControl === '99+0' ? '∞' : formatClock(topClock)}
+              </Text>
             </View>
           </View>
 
@@ -1578,7 +1643,7 @@ export function MatchScreen() {
               boardSize={boardSize}
               flipped={flipped}
               interactive={!gameOverState && reviewPlyIndex === null}
-              playerColor={myColor}
+              playerColor={isLocal1v1 ? 'both' : myColor}
               lastMove={reviewedState.boardLastMove}
               hitEffect={reviewPlyIndex === null ? hitEffect : null}
               onMove={handlePlayerMove}
@@ -1607,7 +1672,9 @@ export function MatchScreen() {
               </View>
             </View>
             <View style={[styles.clockBox, { backgroundColor: palette.bgElevated }]}>
-              <Text style={[styles.clockText, { color: palette.text }]}>{formatClock(bottomClock)}</Text>
+              <Text style={[styles.clockText, { color: palette.text }]}>
+                {params.timeControl === '99+0' ? '∞' : formatClock(bottomClock)}
+              </Text>
             </View>
           </View>
 
@@ -1749,7 +1816,12 @@ export function MatchScreen() {
                 if (firestoreMatchId) {
                   resignFirestoreOnlineMatch(firestoreMatchId, myColor).catch(() => {});
                 }
-                finalizeMatch('loss', 'Resignation');
+                if (isLocal1v1) {
+                  const resignSide = chessRef.current.turn();
+                  finalizeMatch(resignSide === 'w' ? 'loss' : 'win', 'Resignation');
+                } else {
+                  finalizeMatch('loss', 'Resignation');
+                }
               }}
               style={[styles.ctrlBtn, { backgroundColor: palette.card, borderColor: palette.danger }]}
             >
@@ -2094,12 +2166,13 @@ export function MatchScreen() {
           }
           setGameOverState(null);
           navigation.replace('Match', {
-            mode: isBotActive ? 'bot' : 'online',
+            mode: isLocal1v1 ? 'local1v1' : isBotActive ? 'bot' : 'online',
             timeControl: params.timeControl,
             category: params.category,
             botElo: isBotActive ? botElo : undefined,
-            playerColor: nextColor,
-            isRated: params.isRated,
+            playerColor: isLocal1v1 ? 'w' : nextColor,
+            isRated: isLocal1v1 ? false : params.isRated,
+            autoFlip: isLocal1v1 ? autoFlip1v1 : undefined,
           });
         }}
         onAddFriend={async () => {

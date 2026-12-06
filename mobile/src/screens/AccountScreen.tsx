@@ -17,7 +17,7 @@ import { BOARD_THEMES, CLASSIFICATION_META, PIECE_STYLES } from '../config/const
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { checkServerHealth, resolveServerUrl } from '../services/apiService';
-import { fetchLast30Matches, updateUserProfileDetails } from '../services/firestoreService';
+import { fetchLast30Matches, getCachedMatchesFromMemory, updateUserProfileDetails } from '../services/firestoreService';
 import { quickAnalyzeMatch } from '../services/localChessEngine';
 import { BoardThemeId, ClassificationCounts, MatchRecord, PieceStyleId, TimeCategory } from '../types/chess';
 import { ChessPieceSvg } from '../components/ChessPieceSvg';
@@ -73,14 +73,20 @@ export function AccountScreen() {
     setHealthInfo(res);
   };
 
-  const openAllStatsModal = async () => {
+  const openAllStatsModal = () => {
     setSelectedStatMatch(null);
+    if (userProfile) {
+      const instant = getCachedMatchesFromMemory(userProfile.uid);
+      if (instant.length > 0) setMatchHistory(instant);
+    }
     setAllStatsOpen(true);
     if (!userProfile) return;
-    setLoadingStats(true);
-    const games = await fetchLast30Matches(userProfile.uid);
-    setMatchHistory(games);
-    setLoadingStats(false);
+    fetchLast30Matches(userProfile.uid)
+      .then((games) => {
+        setMatchHistory(games);
+        setLoadingStats(false);
+      })
+      .catch(() => setLoadingStats(false));
   };
 
   useEffect(() => {
@@ -839,7 +845,7 @@ export function AccountScreen() {
                       careerCounts[mv.classification as keyof ClassificationCounts] += 1;
                     }
                   }
-                } else if (Array.isArray(m.movesSan) && m.movesSan.length > 0) {
+                } else if (Array.isArray(m.movesSan) && m.movesSan.length > 0 && filteredMatches.length <= 15) {
                   const q = quickAnalyzeMatch(m.movesSan, m.playerColor || 'w');
                   (Object.keys(careerCounts) as (keyof ClassificationCounts)[]).forEach((k) => {
                     careerCounts[k] += Number(q.counts[k] || 0);

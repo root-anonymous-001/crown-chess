@@ -249,7 +249,7 @@ function InBoardOutcomeBanner({ isCheckmate }: { isCheckmate: boolean }) {
   );
 }
 
-export function ChessBoardView({
+export const ChessBoardView = React.memo(function ChessBoardView({
   fen,
   boardSize,
   flipped = false,
@@ -650,7 +650,7 @@ export function ChessBoardView({
       </Modal>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   boardOuterPedestal: {
