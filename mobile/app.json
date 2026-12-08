@@ -42,7 +42,9 @@
     "plugins": [
       "expo-web-browser",
       "expo-audio",
-      "@react-native-google-signin/google-signin"
+      "@react-native-google-signin/google-signin",
+      "expo-font",
+      "expo-asset"
     ],
     "extra": {
       "eas": {
