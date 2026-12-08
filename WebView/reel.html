@@ -3,48 +3,44 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CrownChess — 36s Vertical Reel Demo & Video Exporter</title>
+  <title>CrownChess — Official App Showcase Reel (1080×1920 • 60 FPS)</title>
   <link rel="icon" type="image/png" href="./assets/logo.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;700;800;900&family=JetBrains+Mono:wght@600;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <style>
     :root {
       color-scheme: dark;
-      --bg: #070d0a;
-      --panel: #0e1913;
-      --border: #1e3528;
-      --emerald: #22c55e;
-      --gold: #f5b942;
-      --cyan: #38bdf8;
+      --bg: #0e1410;
+      --panel: #151e18;
+      --card: #1b251f;
+      --border: #2a3930;
+      --primary: #81b64c;
+      --accent: #38bdf8;
       --text: #f3f7f4;
-      --muted: #93aba0;
+      --muted: #9cb0a2;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       min-height: 100vh;
-      background: radial-gradient(circle at top, #10251a 0%, var(--bg) 55%);
+      background: radial-gradient(circle at top, #17241c 0%, var(--bg) 60%);
       color: var(--text);
-      font-family: 'Outfit', system-ui, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 20px 16px 36px;
-      gap: 18px;
+      padding: 18px 16px 36px;
+      gap: 16px;
     }
     .topbar {
       width: 100%;
-      max-width: 980px;
+      max-width: 1020px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      background: rgba(14, 25, 19, 0.85);
+      background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 16px;
       padding: 12px 18px;
-      backdrop-filter: blur(10px);
     }
     .brand {
       display: flex;
@@ -53,37 +49,32 @@
       text-decoration: none;
       color: var(--text);
       font-weight: 800;
-      font-size: 18px;
+      font-size: 17px;
     }
     .brand img { width: 32px; height: 32px; border-radius: 8px; }
     .meta { color: var(--muted); font-size: 13px; font-weight: 600; }
     .layout {
       width: 100%;
-      max-width: 980px;
+      max-width: 1020px;
       display: grid;
       grid-template-columns: minmax(280px, 390px) 1fr;
       gap: 24px;
       align-items: start;
     }
-    @media (max-width: 820px) {
+    @media (max-width: 840px) {
       .layout { grid-template-columns: 1fr; justify-items: center; }
     }
     .phone-frame {
       width: 100%;
-      max-width: 380px;
+      max-width: 390px;
       aspect-ratio: 9 / 16;
-      background: #040806;
+      background: #080c09;
       border-radius: 28px;
-      border: 2px solid #264132;
+      border: 2px solid var(--border);
       overflow: hidden;
-      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.72), 0 0 40px rgba(34, 197, 94, 0.16);
-      position: relative;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.72), 0 0 36px rgba(129, 182, 76, 0.16);
     }
-    canvas#reelCanvas {
-      width: 100%;
-      height: 100%;
-      display: block;
-    }
+    canvas#reelCanvas { width: 100%; height: 100%; display: block; }
     .controls-panel {
       width: 100%;
       background: var(--panel);
@@ -92,10 +83,10 @@
       padding: 22px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 15px;
     }
-    .controls-panel h1 { font-size: 24px; font-weight: 900; line-height: 1.2; }
-    .controls-panel p { color: var(--muted); font-size: 14px; line-height: 1.55; }
+    .controls-panel h1 { font-size: 22px; font-weight: 900; }
+    .controls-panel p { color: var(--muted); font-size: 14px; line-height: 1.5; }
     .btn-row { display: flex; flex-wrap: wrap; gap: 10px; }
     button, a.btn-link {
       border: 0;
@@ -110,45 +101,17 @@
       justify-content: center;
       gap: 8px;
       text-decoration: none;
-      transition: transform 0.15s ease, opacity 0.15s ease;
     }
-    button:active, a.btn-link:active { transform: scale(0.97); }
-    .btn-primary {
-      background: linear-gradient(135deg, #22c55e, #16a34a);
-      color: #04130a;
-      flex: 1 1 210px;
-    }
-    .btn-gold {
-      background: linear-gradient(135deg, #f5b942, #eab308);
-      color: #1c1303;
-      flex: 1 1 220px;
-    }
-    .btn-dark {
-      background: #14241c;
-      border: 1px solid #264132;
-      color: var(--text);
-    }
+    .btn-primary { background: var(--primary); color: #0a1208; flex: 1 1 200px; }
+    .btn-gold { background: #f59e0b; color: #160f02; flex: 1 1 220px; }
+    .btn-dark { background: var(--card); border: 1px solid var(--border); color: var(--text); }
     .scrubber-wrap { display: flex; flex-direction: column; gap: 6px; }
-    .scrubber-labels {
-      display: flex;
-      justify-content: space-between;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 12px;
-      color: var(--muted);
-    }
-    input[type="range"] {
-      width: 100%;
-      accent-color: #22c55e;
-      cursor: pointer;
-    }
-    .scenes-list {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
-    }
+    .scrubber-labels { display: flex; justify-content: space-between; font-family: monospace; font-size: 12px; color: var(--muted); }
+    input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer; }
+    .scenes-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .scene-chip {
-      background: #0a140f;
-      border: 1px solid #1b3124;
+      background: var(--card);
+      border: 1px solid var(--border);
       border-radius: 12px;
       padding: 10px 12px;
       text-align: left;
@@ -157,15 +120,12 @@
       align-items: flex-start;
       gap: 2px;
     }
-    .scene-chip.active {
-      border-color: #22c55e;
-      background: rgba(34, 197, 94, 0.12);
-    }
-    .scene-chip span { font-size: 11px; color: var(--gold); font-family: 'JetBrains Mono', monospace; }
+    .scene-chip.active { border-color: var(--primary); background: rgba(129, 182, 76, 0.14); }
+    .scene-chip span { font-size: 11px; color: #f59e0b; font-family: monospace; }
     .scene-chip strong { font-size: 13px; }
     .status-box {
-      background: #09120d;
-      border: 1px solid #1d3527;
+      background: var(--bg);
+      border: 1px solid var(--border);
       border-radius: 12px;
       padding: 12px 14px;
       font-size: 13px;
@@ -178,9 +138,9 @@
   <header class="topbar">
     <a href="./index.html" class="brand">
       <img src="./assets/logo.png" alt="CrownChess" />
-      <span>CrownChess • 36s Vertical Reel Studio</span>
+      <span>CrownChess • Official App Demo Reel</span>
     </a>
-    <span class="meta">1080 × 1920 (9:16 Shorts / Reels) • 60 FPS • Zero External Video Needed</span>
+    <span class="meta">Exact App SVG Pieces • In-App UI Showcase • 1080×1920 @ 60 FPS</span>
   </header>
 
   <main class="layout">
@@ -190,30 +150,28 @@
 
     <section class="controls-panel">
       <div>
-        <h1>36-Second CrownChess App Demo Reel</h1>
+        <h1>CrownChess 36s App-Accurate Demo Reel</h1>
         <p style="margin-top:6px;">
-          Full 9:16 vertical promotional video showcasing CrownChess — 3D Royal Boards,
-          <strong>Johny the GM Live Trainer (600–3000)</strong>, <strong>Chess.com-Level Analysis</strong>,
-          <strong>200–3000 Bot</strong>, <strong>1v1 Same-Phone Mode</strong>, <strong>5–8 Move Puzzles</strong>,
-          and <strong>Live Voice Chat</strong>.
+          Built directly from CrownChess&apos;s real Staunton SVG piece set, official dark theme (<code>#0E1410</code>),
+          <code>Chess.com Green</code> board, live multi-piece Greek Gift checkmate, Post-Mortem analysis, square-blink puzzles, and 22-avatar account studio.
         </p>
       </div>
 
       <div class="btn-row">
-        <button type="button" id="playBtn" class="btn-primary">▶ Play / Pause Reel</button>
-        <button type="button" id="restartBtn" class="btn-dark">↺ Restart (0s)</button>
+        <button type="button" id="playBtn" class="btn-primary">▶ Play / Pause</button>
+        <button type="button" id="restartBtn" class="btn-dark">↺ Restart</button>
         <button type="button" id="soundBtn" class="btn-dark">🔊 Sound: ON</button>
       </div>
 
       <div class="btn-row">
-        <button type="button" id="exportBtn" class="btn-gold">🎬 Record &amp; Download 36s Video (.mp4)</button>
-        <a href="./index.html" class="btn-dark btn-link">← Back to Website</a>
+        <button type="button" id="exportBtn" class="btn-gold">🎬 Record &amp; Download 36s MP4</button>
+        <a href="./index.html" class="btn-dark btn-link">← Website</a>
       </div>
 
       <div class="scrubber-wrap">
         <div class="scrubber-labels">
           <span id="timeLabel">00.0s / 36.0s</span>
-          <span id="sceneLabel">Scene 1/6: Grandmaster Intro</span>
+          <span id="sceneLabel">Scene 1/5: Home &amp; Game Modes</span>
         </div>
         <input id="scrubber" type="range" min="0" max="36" step="0.05" value="0" />
       </div>
@@ -221,7 +179,7 @@
       <div class="scenes-list" id="scenesList"></div>
 
       <div class="status-box" id="statusBox">
-        Tip: Click <strong>"Record &amp; Download 36s Video (.mp4)"</strong> — the canvas renders all 36 seconds cleanly at 1080×1920 and automatically saves <code>CrownChess-36s-Reel.mp4</code> ready for Instagram Reels, YouTube Shorts, or WhatsApp Status!
+        Click <strong>Record &amp; Download 36s MP4</strong> to export a crisp 1080×1920 vertical Reel video directly to your device.
       </div>
     </section>
   </main>
@@ -232,17 +190,42 @@
       const W = 1080;
       const H = 1920;
 
+      // Exact App Theme Palette (ThemeContext.tsx) & Board Colors (constants.ts)
+      const PAL = {
+        bg: '#0E1410',
+        bgElevated: '#151E18',
+        card: '#1B251F',
+        cardBorder: '#2A3930',
+        text: '#F3F7F4',
+        textMuted: '#9CB0A2',
+        primary: '#81B64C',
+        primaryText: '#0A1208',
+        accent: '#38BDF8',
+        danger: '#EF4444',
+        warning: '#F59E0B',
+        tabBar: '#121A15',
+      };
+      const BOARD = {
+        light: '#EEEED2',
+        dark: '#769656',
+        highlight: 'rgba(246, 246, 105, 0.62)',
+        check: 'rgba(239, 68, 68, 0.78)',
+        frame: '#3B4C2B',
+        rim: '#BFA15F',
+        coordLight: '#769656',
+        coordDark: '#EEEED2',
+      };
+
       const SCENES = [
-        { id: 0, start: 0, end: 6, title: 'Grandmaster Intro', time: '00–06s' },
-        { id: 1, start: 6, end: 12, title: '3D Board & Qb8+!! Mate', time: '06–12s' },
-        { id: 2, start: 12, end: 18, title: 'Johny GM + Bot + 1v1', time: '12–18s' },
-        { id: 3, start: 18, end: 24, title: 'Deep Analysis & Stats', time: '18–24s' },
-        { id: 4, start: 24, end: 30, title: '5–8 Move Puzzles & Voice', time: '24–30s' },
-        { id: 5, start: 30, end: 36, title: 'Free Forever CTA', time: '30–36s' }
+        { id: 0, start: 0, end: 5.5, title: 'Home, Global & 3000 Bot', time: '00–5.5s' },
+        { id: 1, start: 5.5, end: 17.5, title: 'Live Match & Coach Attack', time: '5.5–17.5s' },
+        { id: 2, start: 17.5, end: 25.0, title: 'Post-Mortem AI Analysis', time: '17.5–25s' },
+        { id: 3, start: 25.0, end: 31.5, title: '5-Move Puzzle & Hint Blink', time: '25–31.5s' },
+        { id: 4, start: 31.5, end: 36.0, title: 'Avatars, Stats & Free APK', time: '31.5–36s' },
       ];
 
       const canvas = document.getElementById('reelCanvas');
-      const ctx = canvas.getContext('2d');
+      const ctx = canvas.getContext('2d', { alpha: false });
       const playBtn = document.getElementById('playBtn');
       const restartBtn = document.getElementById('restartBtn');
       const soundBtn = document.getElementById('soundBtn');
@@ -258,6 +241,7 @@
       let t = 0;
       let lastTs = performance.now();
       let isRecording = false;
+      let spritesReady = false;
       let lastChimedScene = -1;
 
       const logoImg = new Image();
@@ -265,17 +249,833 @@
       logoImg.onload = () => { logoLoaded = true; };
       logoImg.src = './assets/logo.png';
 
-      // Particles background
-      const particles = Array.from({ length: 42 }, (_, i) => ({
-        x: ((i * 239) % W),
-        y: ((i * 419) % H),
-        r: 2 + (i % 5),
-        speed: 24 + (i % 7) * 11,
-        alpha: 0.14 + (i % 4) * 0.09,
-        gold: i % 3 === 0
-      }));
+      // =========================================================================
+      // 1. EXACT SVG CHESS PIECE RASTERIZER (Copied directly from ChessPieceSvg.tsx)
+      // =========================================================================
+      const pieceSprites = {};
+      function buildPieceSvgMarkup(type, color, styleId = 'pure_wood') {
+        const isWhite = color === 'w';
+        const isGlass = styleId === 'wooden_glass';
+        const bodyStart = isGlass ? (isWhite ? 'rgba(255,255,255,0.96)' : 'rgba(71,102,138,0.88)') : (isWhite ? '#F7C978' : '#7B4625');
+        const bodyMid = isGlass ? (isWhite ? 'rgba(202,238,252,0.80)' : 'rgba(26,44,68,0.86)') : (isWhite ? '#E5A140' : '#502A13');
+        const bodyEnd = isGlass ? (isWhite ? 'rgba(130,198,224,0.86)' : 'rgba(9,17,29,0.95)') : (isWhite ? '#BD7922' : '#2B1408');
+        const strokeColor = isGlass ? (isWhite ? '#4A7C96' : '#7DD3FC') : (isWhite ? '#734412' : '#1B0B04');
+        const trimAccent = isGlass ? (isWhite ? '#BAE6FD' : '#38BDF8') : (isWhite ? '#FCD38D' : '#C59B27');
+        const detailStroke = isGlass
+          ? (isWhite ? 'rgba(255,255,255,0.88)' : 'rgba(186,230,253,0.68)')
+          : (isWhite ? 'rgba(115,68,18,0.55)' : 'rgba(255,255,255,0.36)');
 
-      // Optional subtle WebAudio chime per scene transition
+        let pieceBody = '';
+        if (type === 'p') {
+          pieceBody = `
+            <path d="M39 46 C40 57, 34 67, 29 76 L71 76 C66 67, 60 57, 61 46 Z" fill="url(#body)" stroke="${strokeColor}" stroke-width="2.5" stroke-linejoin="round" />
+            <ellipse cx="50" cy="45" rx="14.5" ry="3.4" fill="url(#body)" stroke="${strokeColor}" stroke-width="2.2" />
+            <circle cx="50" cy="30" r="12.5" fill="url(#body)" stroke="${strokeColor}" stroke-width="2.5" />
+          `;
+        } else if (type === 'r') {
+          pieceBody = `
+            <path d="M27 20 L35 20 L35 26 L44 26 L44 20 L56 20 L56 26 L65 26 L65 20 L73 20 L73 35 L66 40 L69 76 L31 76 L34 40 L27 35 Z" fill="url(#body)" stroke="${strokeColor}" stroke-width="2.5" stroke-linejoin="round" />
+            <path d="M34 40 L66 40" stroke="${detailStroke}" stroke-width="2" />
+            <path d="M33 68 L67 68" stroke="${detailStroke}" stroke-width="1.9" />
+          `;
+        } else if (type === 'n') {
+          pieceBody = `
+            <path d="M29 76 C30 62, 37 55, 45 50 C39 51, 32 52, 26 48 C23 44, 24 38, 30 33 L39 22 L43 14 L51 19 L59 17 L61 23 L68 27 L64 31 L71 36 L66 40 L72 46 L67 50 L72 56 L66 61 L69 76 Z" fill="url(#body)" stroke="${strokeColor}" stroke-width="2.5" stroke-linejoin="round" />
+            <circle cx="39" cy="30" r="2.5" fill="${strokeColor}" />
+            <path d="M30 43 C32 45, 34 45, 36 44" stroke="${strokeColor}" stroke-width="1.8" fill="none" stroke-linecap="round" />
+          `;
+        } else if (type === 'b') {
+          pieceBody = `
+            <circle cx="50" cy="14" r="4.6" fill="url(#body)" stroke="${strokeColor}" stroke-width="2.2" />
+            <path d="M50 19 C61 25, 65 38, 59 49 L68 76 L32 76 L41 49 C35 38, 39 25, 50 19 Z" fill="url(#body)" stroke="${strokeColor}" stroke-width="2.5" stroke-linejoin="round" />
+            <path d="M49 27 L58 37" stroke="${strokeColor}" stroke-width="2.8" stroke-linecap="round" />
+            <ellipse cx="50" cy="49" rx="15" ry="3.6" fill="url(#body)" stroke="${strokeColor}" stroke-width="2.2" />
+          `;
+        } else if (type === 'q') {
+          pieceBody = `
+            <circle cx="50" cy="11.5" r="3.8" fill="url(#body)" stroke="${strokeColor}" stroke-width="2" />
+            <path d="M22 25 L34 38 L37 22 L47 36 L50 18 L53 36 L63 22 L66 38 L78 25 L66 47 L69 76 L31 76 L34 47 Z" fill="url(#body)" stroke="${strokeColor}" stroke-width="2.5" stroke-linejoin="round" />
+            <ellipse cx="50" cy="47" rx="16.5" ry="3.6" fill="url(#body)" stroke="${strokeColor}" stroke-width="2.2" />
+          `;
+        } else if (type === 'k') {
+          pieceBody = `
+            <path d="M46 6 L54 6 L52 12 L58 10 L58 17 L52 15 L54 20 L46 20 L48 15 L42 17 L42 10 L48 12 Z" fill="url(#body)" stroke="${strokeColor}" stroke-width="1.8" stroke-linejoin="round" />
+            <path d="M31 24 C40 20, 60 20, 69 24 L63 45 L69 76 L31 76 L37 45 Z" fill="url(#body)" stroke="${strokeColor}" stroke-width="2.5" stroke-linejoin="round" />
+            <ellipse cx="50" cy="45" rx="17" ry="3.8" fill="url(#body)" stroke="${strokeColor}" stroke-width="2.3" />
+            <path d="M35 34 Q50 30 65 34" stroke="${detailStroke}" stroke-width="1.8" fill="none" />
+          `;
+        }
+
+        const spec = !isGlass
+          ? `<path d="M42 52 C41 60, 40 67, 38 73" stroke="${isWhite ? 'rgba(255,244,214,0.65)' : 'rgba(255,220,175,0.28)'}" stroke-width="2.4" stroke-linecap="round" fill="none" />`
+          : `<path d="M38 30 C39 45, 38 58, 35 73" stroke="${isWhite ? 'rgba(255,255,255,0.92)' : 'rgba(186,230,253,0.72)'}" stroke-width="2.8" stroke-linecap="round" fill="none" />`;
+
+        return `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="259" viewBox="0 0 100 108">
+          <defs>
+            <linearGradient id="body" x1="0.15" y1="0.05" x2="0.88" y2="0.95">
+              <stop offset="0%" stop-color="${bodyStart}" />
+              <stop offset="52%" stop-color="${bodyMid}" />
+              <stop offset="100%" stop-color="${bodyEnd}" />
+            </linearGradient>
+            <linearGradient id="wood" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="${isWhite ? '#B8721E' : '#261207'}" />
+              <stop offset="35%" stop-color="${isWhite ? '#EBA84A' : '#5E341A'}" />
+              <stop offset="65%" stop-color="${isWhite ? '#F7C677' : '#734222'}" />
+              <stop offset="100%" stop-color="${isWhite ? '#A86619' : '#1E0D05'}" />
+            </linearGradient>
+          </defs>
+          <ellipse cx="50" cy="96" rx="30" ry="5.5" fill="rgba(0,0,0,0.26)" />
+          ${!isGlass ? '<ellipse cx="50" cy="94" rx="31" ry="4" fill="#1C5E31" />' : ''}
+          <rect x="19" y="85" width="62" height="8.5" rx="4.2" fill="url(#wood)" stroke="${strokeColor}" stroke-width="2.3" />
+          <path d="M23 85 C25 78, 75 78, 77 85 Z" fill="url(#wood)" stroke="${strokeColor}" stroke-width="2.3" />
+          <rect x="29" y="75.5" width="42" height="4" rx="2" fill="${trimAccent}" opacity="0.88" />
+          ${pieceBody}
+          ${spec}
+        </svg>`;
+      }
+
+      async function preloadPieces() {
+        const types = ['p', 'r', 'n', 'b', 'q', 'k'];
+        const colors = ['w', 'b'];
+        const jobs = [];
+        for (const c of colors) {
+          for (const tp of types) {
+            const key = `${c}${tp}`;
+            const svg = buildPieceSvgMarkup(tp, c, 'pure_wood');
+            const img = new Image();
+            jobs.push(
+              new Promise((resolve) => {
+                img.onload = () => { pieceSprites[key] = img; resolve(); };
+                img.onerror = resolve;
+                img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+              })
+            );
+          }
+        }
+        await Promise.all(jobs);
+        spritesReady = true;
+        window.__spritesReady = true;
+      }
+      preloadPieces();
+
+      // =========================================================================
+      // 2. LIGHTWEIGHT CHESS BOARD STATE INTERPRETER FOR ANIMATED GAMES
+      // =========================================================================
+      function parseFenBoard(fen) {
+        const rows = fen.split(' ')[0].split('/');
+        const map = {};
+        const files = 'abcdefgh';
+        for (let r = 0; r < 8; r++) {
+          let f = 0;
+          for (const ch of rows[r]) {
+            if (/\d/.test(ch)) {
+              f += parseInt(ch, 10);
+            } else {
+              const color = ch === ch.toUpperCase() ? 'w' : 'b';
+              const type = ch.toLowerCase();
+              map[`${files[f]}${8 - r}`] = `${color}${type}`;
+              f++;
+            }
+          }
+        }
+        return map;
+      }
+
+      function applyPlies(startFen, plies, count) {
+        const board = parseFenBoard(startFen);
+        const capturedByW = [];
+        const capturedByB = [];
+        for (let i = 0; i < count; i++) {
+          const pl = plies[i];
+          const moved = board[pl.from];
+          if (board[pl.to]) {
+            if (moved && moved[0] === 'w') capturedByW.push(board[pl.to]);
+            else if (moved) capturedByB.push(board[pl.to]);
+          }
+          delete board[pl.from];
+          board[pl.to] = moved;
+        }
+        return { board, capturedByW, capturedByB };
+      }
+
+      // Authentic Verified 30-Piece Greek Gift Mate Sequence (Chess.com Green Board!)
+      const GAME1_START_FEN = 'rnbq1rk1/pp1nbppp/4p3/2ppP3/3P3P/2NB1N2/PPP2PP1/R1BQK2R w KQ - 0 8';
+      const GAME1_PLIES = [
+        { from: 'd3', to: 'h7', san: '8. Bxh7+', badge: '!!', evalStr: '+3.8', checkSq: 'g8' },
+        { from: 'g8', to: 'h7', san: '8... Kxh7', badge: '', evalStr: '+3.8', checkSq: null },
+        { from: 'f3', to: 'g5', san: '9. Ng5+', badge: '★', evalStr: '+4.6', checkSq: 'h7' },
+        { from: 'h7', to: 'g8', san: '9... Kg8', badge: '', evalStr: '+4.9', checkSq: null },
+        { from: 'd1', to: 'h5', san: '10. Qh5', badge: '!', evalStr: '+M4', checkSq: null },
+        { from: 'f8', to: 'e8', san: '10... Re8', badge: '', evalStr: '+M4', checkSq: null },
+        { from: 'h5', to: 'f7', san: '11. Qxf7+', badge: '★', evalStr: '+M3', checkSq: 'g8' },
+        { from: 'g8', to: 'h8', san: '11... Kh8', badge: '', evalStr: '+M3', checkSq: null },
+        { from: 'f7', to: 'h5', san: '12. Qh5+', badge: '★', evalStr: '+M2', checkSq: 'h8' },
+        { from: 'h8', to: 'g8', san: '12... Kg8', badge: '', evalStr: '+M2', checkSq: null },
+        { from: 'h5', to: 'h7', san: '13. Qh7+', badge: '★', evalStr: '+M1', checkSq: 'g8' },
+        { from: 'g8', to: 'f8', san: '13... Kf8', badge: '', evalStr: '+M1', checkSq: null },
+        { from: 'h7', to: 'h8', san: '14. Qh8#', badge: '#', evalStr: 'Mate', checkSq: 'f8' },
+      ];
+
+      // Authentic Verified 5-Move Philidor Smothered Mate Puzzle (puzzleEngine.ts Seed)
+      const PUZZLE_START_FEN = 'r5k1/6pp/8/6N1/8/B7/2Q5/6K1 w - - 0 1';
+      const PUZZLE_PLIES = [
+        { from: 'c2', to: 'b3', san: 'Qb3+' },
+        { from: 'g8', to: 'h8', san: 'Kh8' },
+        { from: 'g5', to: 'f7', san: 'Nf7+' },
+        { from: 'h8', to: 'g8', san: 'Kg8' },
+        { from: 'f7', to: 'h6', san: 'Nh6++' },
+        { from: 'g8', to: 'h8', san: 'Kh8' },
+        { from: 'b3', to: 'g8', san: 'Qg8+!!' },
+        { from: 'a8', to: 'g8', san: 'Rxg8' },
+        { from: 'h6', to: 'f7', san: 'Nf7#' },
+      ];
+
+      // Helpers
+      const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+      const lerp = (a, b, k) => a + (b - a) * k;
+      const easeOut = (k) => 1 - Math.pow(1 - clamp(k, 0, 1), 3);
+      const easeInOut = (k) => {
+        const c = clamp(k, 0, 1);
+        return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+      };
+
+      function sqToXY(sq, bx, by, sqSize) {
+        const f = 'abcdefgh'.indexOf(sq[0]);
+        const r = '87654321'.indexOf(sq[1]);
+        return { x: bx + f * sqSize, y: by + r * sqSize };
+      }
+
+      function rRect(x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, r);
+      }
+
+      function txt(str, x, y, size, color, weight = 700, align = 'left', mono = false) {
+        ctx.font = `${weight} ${size}px ${mono ? '"Consolas", monospace' : '"Segoe UI", system-ui, sans-serif'}`;
+        ctx.fillStyle = color;
+        ctx.textAlign = align;
+        ctx.textBaseline = 'middle';
+        ctx.fillText(str, x, y);
+      }
+
+      // Draw authentic Chess.com Green Chessboard + Exact SVG Pieces + Animations
+      function drawAppBoard(bx, by, boardSize, startFen, plies, exactFloatStep, opts = {}) {
+        const sqSize = boardSize / 8;
+        const doneCount = clamp(Math.floor(exactFloatStep), 0, plies.length);
+        const animFrac = exactFloatStep - Math.floor(exactFloatStep);
+        const movingPly = doneCount < plies.length && animFrac > 0.001 ? plies[doneCount] : null;
+        const { board } = applyPlies(startFen, plies, doneCount);
+        const lastCompleted = doneCount > 0 ? plies[doneCount - 1] : null;
+
+        // Board wooden frame rim matching ChessBoardView.tsx
+        rRect(bx - 10, by - 10, boardSize + 20, boardSize + 20, 14);
+        ctx.fillStyle = BOARD.frame;
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = BOARD.rim;
+        ctx.stroke();
+
+        // Squares + coordinates
+        ctx.save();
+        rRect(bx, by, boardSize, boardSize, 6);
+        ctx.clip();
+        const files = 'abcdefgh';
+        const ranks = '87654321';
+        for (let r = 0; r < 8; r++) {
+          for (let f = 0; f < 8; f++) {
+            const sq = `${files[f]}${ranks[r]}`;
+            const isLight = (r + f) % 2 === 0;
+            const sx = bx + f * sqSize;
+            const sy = by + r * sqSize;
+            ctx.fillStyle = isLight ? BOARD.light : BOARD.dark;
+            ctx.fillRect(sx, sy, sqSize + 0.5, sqSize + 0.5);
+
+            if (lastCompleted && (sq === lastCompleted.from || sq === lastCompleted.to)) {
+              ctx.fillStyle = BOARD.highlight;
+              ctx.fillRect(sx, sy, sqSize, sqSize);
+            }
+            if (lastCompleted && lastCompleted.checkSq === sq) {
+              ctx.fillStyle = BOARD.check;
+              ctx.fillRect(sx, sy, sqSize, sqSize);
+            }
+            if (f === 0) txt(ranks[r], sx + 9, sy + 12, Math.round(sqSize * 0.2), isLight ? BOARD.coordLight : BOARD.coordDark, 800, 'center');
+            if (r === 7) txt(files[f], sx + sqSize - 10, sy + sqSize - 10, Math.round(sqSize * 0.2), isLight ? BOARD.coordLight : BOARD.coordDark, 800, 'center');
+          }
+        }
+
+        // Static pieces (except currently animating source square)
+        for (const [sq, pk] of Object.entries(board)) {
+          if (movingPly && sq === movingPly.from) continue;
+          const pos = sqToXY(sq, bx, by, sqSize);
+          const sp = pieceSprites[pk];
+          if (sp) {
+            ctx.drawImage(sp, pos.x, pos.y - sqSize * 0.04, sqSize, sqSize * 1.08);
+          }
+        }
+
+        // Animated gliding piece with crisp cubic easing!
+        if (movingPly && board[movingPly.from]) {
+          const pk = board[movingPly.from];
+          const sp = pieceSprites[pk];
+          const p0 = sqToXY(movingPly.from, bx, by, sqSize);
+          const p1 = sqToXY(movingPly.to, bx, by, sqSize);
+          const k = easeInOut(Math.min(1, animFrac / 0.55));
+          const px = lerp(p0.x, p1.x, k);
+          const py = lerp(p0.y, p1.y, k);
+          if (sp) {
+            ctx.save();
+            const scalePop = 1 + Math.sin(k * Math.PI) * 0.09;
+            const cx = px + sqSize / 2;
+            const cy = py + sqSize / 2;
+            ctx.translate(cx, cy);
+            ctx.scale(scalePop, scalePop);
+            ctx.drawImage(sp, -sqSize / 2, -sqSize * 0.54, sqSize, sqSize * 1.08);
+            ctx.restore();
+          }
+        }
+
+        // Best-Move Green Arrow (for Analysis Screen!)
+        if (opts.arrow) {
+          const a0 = sqToXY(opts.arrow.from, bx, by, sqSize);
+          const a1 = sqToXY(opts.arrow.to, bx, by, sqSize);
+          const x1 = a0.x + sqSize / 2;
+          const y1 = a0.y + sqSize / 2;
+          const x2 = a1.x + sqSize / 2;
+          const y2 = a1.y + sqSize / 2;
+          const ang = Math.atan2(y2 - y1, x2 - x1);
+          ctx.save();
+          ctx.strokeStyle = 'rgba(34, 197, 94, 0.88)';
+          ctx.lineWidth = sqSize * 0.16;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2 - Math.cos(ang) * sqSize * 0.25, y2 - Math.sin(ang) * sqSize * 0.25);
+          ctx.stroke();
+          ctx.fillStyle = 'rgba(34, 197, 94, 0.94)';
+          ctx.beginPath();
+          ctx.moveTo(x2, y2);
+          ctx.lineTo(x2 - Math.cos(ang - 0.55) * sqSize * 0.38, y2 - Math.sin(ang - 0.55) * sqSize * 0.38);
+          ctx.lineTo(x2 - Math.cos(ang + 0.55) * sqSize * 0.38, y2 - Math.sin(ang + 0.55) * sqSize * 0.38);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Move Classification Badge Circle (Chess.com style on target square!)
+        if (opts.classBadge) {
+          const bp = sqToXY(opts.classBadge.sq, bx, by, sqSize);
+          const cx = bp.x + sqSize - 10;
+          const cy = bp.y + 10;
+          ctx.beginPath();
+          ctx.arc(cx, cy, sqSize * 0.22, 0, Math.PI * 2);
+          ctx.fillStyle = opts.classBadge.color || '#22D3EE';
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#0E1410';
+          ctx.stroke();
+          txt(opts.classBadge.label, cx, cy + 1, Math.round(sqSize * 0.22), '#0A1208', 900, 'center');
+        }
+
+        // Exact HintBlinkOverlay ring (ONLY border ring + dot pulse, zero solid box fill!)
+        if (opts.blinkSq && opts.blinkAlpha > 0.05) {
+          const hp = sqToXY(opts.blinkSq, bx, by, sqSize);
+          const pad = 4;
+          ctx.save();
+          ctx.globalAlpha = opts.blinkAlpha;
+          ctx.strokeStyle = '#F5C451';
+          ctx.lineWidth = 5;
+          rRect(hp.x + pad, hp.y + pad, sqSize - pad * 2, sqSize - pad * 2, sqSize * 0.22);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(hp.x + sqSize / 2, hp.y + sqSize / 2, sqSize * 0.13, 0, Math.PI * 2);
+          ctx.fillStyle = '#F5C451';
+          ctx.fill();
+          ctx.restore();
+        }
+
+        ctx.restore();
+      }
+
+      // Draw Sleek Realistic Phone Shell around the In-App Screen
+      const PHONE = { x: 100, y: 196, w: 880, h: 1580, pad: 24 };
+      function drawPhoneShell(activeTab = 'Home', drawInnerFn) {
+        // Outer titanium bezel
+        rRect(PHONE.x - 10, PHONE.y - 10, PHONE.w + 20, PHONE.h + 20, 58);
+        ctx.fillStyle = '#141B17';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#33463A';
+        ctx.stroke();
+
+        // Screen interior (#0E1410 exact app bg!)
+        ctx.save();
+        rRect(PHONE.x, PHONE.y, PHONE.w, PHONE.h, 48);
+        ctx.clip();
+        ctx.fillStyle = PAL.bg;
+        ctx.fillRect(PHONE.x, PHONE.y, PHONE.w, PHONE.h);
+
+        // Status bar top
+        txt('9:41', PHONE.x + 48, PHONE.y + 30, 22, PAL.text, 700);
+        // Dynamic Island notch
+        rRect(PHONE.x + PHONE.w / 2 - 80, PHONE.y + 14, 160, 32, 16);
+        ctx.fillStyle = '#050806';
+        ctx.fill();
+        txt('5G  98%', PHONE.x + PHONE.w - 48, PHONE.y + 30, 20, PAL.textMuted, 700, 'right');
+
+        if (drawInnerFn) drawInnerFn(PHONE.x + PHONE.pad, PHONE.y + 66, PHONE.w - PHONE.pad * 2, PHONE.h - 166);
+
+        // Exact Bottom Tab Bar (Home | Train | Puzzles | Account)
+        if (activeTab) {
+          const tbY = PHONE.y + PHONE.h - 96;
+          ctx.fillStyle = PAL.tabBar;
+          ctx.fillRect(PHONE.x, tbY, PHONE.w, 96);
+          ctx.strokeStyle = PAL.cardBorder;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(PHONE.x, tbY);
+          ctx.lineTo(PHONE.x + PHONE.w, tbY);
+          ctx.stroke();
+
+          const tabs = [
+            ['🏠', 'Home'],
+            ['🎓', 'Train'],
+            ['🧩', 'Puzzles'],
+            ['👤', 'Account'],
+          ];
+          tabs.forEach(([ic, lbl], idx) => {
+            const tx = PHONE.x + (PHONE.w / 4) * (idx + 0.5);
+            const active = lbl === activeTab;
+            txt(ic, tx, tbY + 34, 28, active ? PAL.primary : PAL.textMuted, 700, 'center');
+            txt(lbl, tx, tbY + 68, 20, active ? PAL.primary : PAL.textMuted, active ? 800 : 600, 'center');
+          });
+        }
+        ctx.restore();
+      }
+
+      function drawReelHeaderBanner(tag, headline) {
+        // Subtle crisp studio header above phone (matching CrownChess palette!)
+        rRect(100, 44, 340, 48, 24);
+        ctx.fillStyle = 'rgba(129, 182, 76, 0.16)';
+        ctx.fill();
+        ctx.strokeStyle = PAL.primary;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        txt(tag, 270, 68, 21, PAL.primary, 900, 'center', true);
+
+        txt(headline, 540, 140, 50, '#FFFFFF', 900, 'center');
+
+        // Top right progress bar
+        ctx.fillStyle = 'rgba(255,255,255,0.1)';
+        rRect(468, 62, 512, 12, 6);
+        ctx.fill();
+        ctx.fillStyle = PAL.primary;
+        rRect(468, 62, 512 * clamp(t / DURATION, 0, 1), 12, 6);
+        ctx.fill();
+
+        // Bottom watermark rail
+        txt('CrownChess App • 100% Free Forever', 540, 1848, 25, PAL.textMuted, 700, 'center');
+      }
+
+      // =========================================================================
+      // SCENE 0 (0 - 5.5s): EXACT HomeScreen.tsx REPLICA
+      // =========================================================================
+      function renderSceneHome(localT) {
+        drawReelHeaderBanner('01 • REAL APP INTERFACE', 'Play Online • 3000 Bot • 1v1');
+        const k = easeOut(localT / 0.8);
+        drawPhoneShell('Home', (ix, iy, iw) => {
+          // Greeting Row (exact lines 102-148 of HomeScreen.tsx)
+          if (logoLoaded) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(ix + 34, iy + 36, 30, 0, Math.PI * 2);
+            ctx.clip();
+            ctx.drawImage(logoImg, ix + 4, iy + 6, 60, 60);
+            ctx.restore();
+          }
+          txt('Welcome back,', ix + 82, iy + 18, 20, PAL.textMuted, 600);
+          txt('GrandPlayer', ix + 82, iy + 48, 32, PAL.text, 900);
+
+          // Find, 3D, Elo Pill
+          rRect(ix + iw - 310, iy + 12, 92, 46, 23);
+          ctx.fillStyle = PAL.card; ctx.fill(); ctx.strokeStyle = PAL.cardBorder; ctx.lineWidth = 2; ctx.stroke();
+          txt('🔍 Find', ix + iw - 264, iy + 35, 19, PAL.text, 800, 'center');
+
+          rRect(ix + iw - 208, iy + 12, 74, 46, 23);
+          ctx.fillStyle = PAL.primary; ctx.fill();
+          txt('3D', ix + iw - 171, iy + 35, 19, PAL.primaryText, 900, 'center');
+
+          rRect(ix + iw - 124, iy + 12, 124, 46, 23);
+          ctx.fillStyle = PAL.card; ctx.fill(); ctx.strokeStyle = PAL.primary; ctx.stroke();
+          txt('🏆 1850', ix + iw - 62, iy + 35, 20, PAL.text, 900, 'center');
+
+          // Card 1: Play Online Worldwide (exact lines 153-236)
+          const c1Y = iy + 96;
+          rRect(ix, c1Y, iw, 330, 26);
+          ctx.fillStyle = PAL.card; ctx.fill(); ctx.strokeStyle = PAL.primary; ctx.lineWidth = 2.5; ctx.stroke();
+          txt('🌐 Play Online Worldwide', ix + 24, c1Y + 38, 27, PAL.text, 900);
+          rRect(ix + iw - 170, c1Y + 20, 144, 34, 17);
+          ctx.fillStyle = 'rgba(34,197,94,0.16)'; ctx.fill();
+          txt('LIVE GLOBAL', ix + iw - 98, c1Y + 37, 17, '#22C55E', 900, 'center');
+          txt('Match real players worldwide — Bullet, Blitz, or Rapid', ix + 24, c1Y + 78, 20, PAL.textMuted, 600);
+
+          const tcs = [['1+0', 'Bullet'], ['3+0', 'Blitz'], ['5+0', 'Blitz'], ['10+0', 'Rapid']];
+          tcs.forEach(([id, cat], i) => {
+            const tx = ix + 24 + i * 196;
+            const act = i === 2;
+            rRect(tx, c1Y + 114, 178, 86, 18);
+            ctx.fillStyle = act ? PAL.primary : PAL.bgElevated; ctx.fill();
+            ctx.strokeStyle = act ? PAL.primary : PAL.cardBorder; ctx.lineWidth = 2; ctx.stroke();
+            txt(id, tx + 89, c1Y + 144, 26, act ? PAL.primaryText : PAL.text, 900, 'center');
+            txt(cat, tx + 89, c1Y + 176, 18, act ? PAL.primaryText : PAL.textMuted, 700, 'center');
+          });
+
+          rRect(ix + 24, c1Y + 226, iw - 48, 76, 20);
+          ctx.fillStyle = PAL.primary; ctx.fill();
+          txt('⚡ Find Worldwide Match', ix + iw / 2, c1Y + 264, 26, PAL.primaryText, 900, 'center');
+
+          // Card 2: Play vs Bot (200 - 3000) with animated Elo sweep!
+          const c2Y = c1Y + 356;
+          rRect(ix, c2Y, iw, 320, 26);
+          ctx.fillStyle = PAL.card; ctx.fill(); ctx.strokeStyle = PAL.cardBorder; ctx.lineWidth = 2; ctx.stroke();
+          const botElo = Math.round(lerp(700, 3000, easeOut(clamp((localT - 0.8) / 2.6, 0, 1))) / 50) * 50;
+          txt('🤖 Play vs Engine Bot', ix + 24, c2Y + 38, 27, PAL.text, 900);
+          txt(`Target Rating: ${botElo} ELO`, ix + 24, c2Y + 84, 24, PAL.accent, 800);
+
+          // Slider track
+          const trW = iw - 64;
+          rRect(ix + 32, c2Y + 132, trW, 20, 10);
+          ctx.fillStyle = PAL.bgElevated; ctx.fill();
+          const fillW = ((botElo - 200) / 2800) * trW;
+          rRect(ix + 32, c2Y + 132, fillW, 20, 10);
+          ctx.fillStyle = PAL.primary; ctx.fill();
+          ctx.beginPath();
+          ctx.arc(ix + 32 + fillW, c2Y + 142, 22, 0, Math.PI * 2);
+          ctx.fillStyle = '#F59E0B'; ctx.fill();
+
+          rRect(ix + 24, c2Y + 196, iw - 48, 74, 20);
+          ctx.fillStyle = PAL.bgElevated; ctx.fill(); ctx.strokeStyle = PAL.primary; ctx.lineWidth = 2; ctx.stroke();
+          txt(`⚔️ Challenge ${botElo} Bot`, ix + iw / 2, c2Y + 233, 25, PAL.text, 900, 'center');
+
+          // Card 3: Play 1 v 1 (Same Phone) + Recent Match Row
+          const c3Y = c2Y + 346;
+          rRect(ix, c3Y, iw, 210, 26);
+          ctx.fillStyle = PAL.card; ctx.fill(); ctx.strokeStyle = PAL.accent; ctx.lineWidth = 2; ctx.stroke();
+          txt('👥 Play 1 v 1 (Same Phone)', ix + 24, c3Y + 42, 27, PAL.text, 900);
+          txt('Pass & Play • Dual Clocks • 2D/3D Switch • Free Undo', ix + 24, c3Y + 84, 20, PAL.textMuted, 600);
+          rRect(ix + 24, c3Y + 120, iw - 48, 62, 18);
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.16)'; ctx.fill(); ctx.strokeStyle = PAL.accent; ctx.stroke();
+          txt('Start Local 1v1 Match (10+0)', ix + iw / 2, c3Y + 151, 23, PAL.accent, 900, 'center');
+
+          // Quick Johny GM Banner
+          const c4Y = c3Y + 234;
+          rRect(ix, c4Y, iw, 140, 26);
+          ctx.fillStyle = PAL.card; ctx.fill(); ctx.strokeStyle = '#F59E0B'; ctx.lineWidth = 2; ctx.stroke();
+          txt('🎓 Johny the GM • AI Personal Trainer', ix + 24, c4Y + 44, 25, '#FCD34D', 900);
+          txt('Live threat hints & custom sparring (600–3000)', ix + 24, c4Y + 90, 21, PAL.textMuted, 600);
+        });
+      }
+
+      // =========================================================================
+      // SCENE 1 (5.5 - 17.5s): REAL MatchScreen.tsx LIVE 30-PIECE TACTICAL ATTACK!
+      // =========================================================================
+      function renderSceneMatch(localT) {
+        drawReelHeaderBanner('02 • LIVE GAMEPLAY & ENGINE', 'Greek Gift Attack • Live Voice Chat');
+        // Play all 13 plies across 10.4 seconds smoothly, then show Checkmate Overlay!
+        const plyProgress = clamp(localT / 0.78, 0, GAME1_PLIES.length);
+        const doneCount = Math.floor(plyProgress);
+        const { capturedByW, capturedByB } = applyPlies(GAME1_START_FEN, GAME1_PLIES, doneCount);
+
+        drawPhoneShell(null, (ix, iy, iw) => {
+          // Top MatchHeader (exact MatchScreen UI!)
+          txt('‹', ix + 10, iy + 22, 38, PAL.text, 700);
+          txt('Bot Arena • 10+0', ix + 44, iy + 14, 25, PAL.text, 900);
+          txt(doneCount % 2 === 0 ? 'Your turn' : "Bot thinking...", ix + 44, iy + 44, 18, PAL.textMuted, 600);
+
+          // Live Voice Chat pill in header (zero layout shift!)
+          rRect(ix + iw - 230, iy + 4, 230, 44, 22);
+          ctx.fillStyle = 'rgba(34,197,94,0.16)'; ctx.fill(); ctx.strokeStyle = '#22C55E'; ctx.lineWidth = 2; ctx.stroke();
+          txt('🎙️ Mic Chat Ready', ix + iw - 115, iy + 26, 18, '#4ADE80', 800, 'center');
+
+          // Opponent Card
+          const oppY = iy + 78;
+          rRect(ix, oppY, iw, 108, 20);
+          ctx.fillStyle = PAL.card; ctx.fill(); ctx.strokeStyle = PAL.cardBorder; ctx.lineWidth = 2; ctx.stroke();
+          txt('🤖 Grandmaster Bot (3000)', ix + 20, oppY + 34, 24, PAL.text, 900);
+          txt(`3000 Elo • Captured: ${capturedByB.length ? '♗' : '—'}`, ix + 20, oppY + 72, 19, PAL.textMuted, 600);
+          rRect(ix + iw - 148, oppY + 24, 128, 60, 14);
+          ctx.fillStyle = PAL.bgElevated; ctx.fill();
+          txt('09:41', ix + iw - 84, oppY + 54, 28, PAL.text, 900, 'center', true);
+
+          // Board positioned with breathing room above so floating toast never hides Rank 8 pieces
+          const bSize = iw - 12;
+          const bX = ix + 6;
+          const bY = oppY + 158;
+
+          drawAppBoard(bX, bY, bSize, GAME1_START_FEN, GAME1_PLIES, plyProgress);
+
+          // Floating coach/blunder pill cleanly between Opponent Card and Board (zero piece overlap!)
+          if (localT > 1.2 && localT < 6.0) {
+            rRect(bX + 16, oppY + 114, bSize - 32, 36, 14);
+            ctx.fillStyle = 'rgba(27, 37, 31, 0.96)'; ctx.fill();
+            ctx.strokeStyle = '#F59E0B'; ctx.lineWidth = 2; ctx.stroke();
+            txt('🎓 Johny GM: Greek Gift Bxh7+!! Attack Open!', bX + bSize / 2, oppY + 132, 18, '#FDE68A', 800, 'center');
+          }
+
+          // Bottom User Card
+          const usrY = bY + bSize + 24;
+          rRect(ix, usrY, iw, 108, 20);
+          ctx.fillStyle = PAL.card; ctx.fill(); ctx.strokeStyle = PAL.primary; ctx.lineWidth = 2; ctx.stroke();
+          txt('👑 GrandPlayer (You)', ix + 20, usrY + 34, 24, PAL.text, 900);
+          txt(`1850 Elo • Captures: ${capturedByW.length} pcs`, ix + 20, usrY + 72, 19, PAL.primary, 700);
+          rRect(ix + iw - 148, usrY + 24, 128, 60, 14);
+          ctx.fillStyle = PAL.primary; ctx.fill();
+          txt('09:47', ix + iw - 84, usrY + 54, 28, PAL.primaryText, 900, 'center', true);
+
+          // Move Ribbon (exact MatchScreen UI)
+          const ribY = usrY + 126;
+          const recentMoves = GAME1_PLIES.slice(Math.max(0, doneCount - 3), Math.max(4, doneCount));
+          recentMoves.forEach((mv, idx) => {
+            const mx = ix + idx * 204;
+            rRect(mx, ribY, 190, 50, 14);
+            const isCur = idx === recentMoves.length - 1;
+            ctx.fillStyle = isCur ? PAL.primary : PAL.card; ctx.fill();
+            txt(mv.san, mx + 95, ribY + 25, 20, isCur ? PAL.primaryText : PAL.text, 800, 'center');
+          });
+
+          // Bottom Action Bar (Flip | 2D | Eval Bar | Resign)
+          const actY = ribY + 72;
+          const btns = ['⇅ Flip', '◫ 2D/3D', '▊ Eval Bar', '🏳 Resign'];
+          btns.forEach((lbl, idx) => {
+            const ax = ix + idx * 206;
+            rRect(ax, actY, 192, 64, 16);
+            ctx.fillStyle = PAL.card; ctx.fill(); ctx.strokeStyle = PAL.cardBorder; ctx.lineWidth = 2; ctx.stroke();
+            txt(lbl, ax + 96, actY + 32, 20, idx === 3 ? '#EF4444' : PAL.text, 800, 'center');
+          });
+
+          // Instant Checkmate Victory Card Popup once move 13 lands!
+          if (localT >= 10.3) {
+            const kPop = easeOut((localT - 10.3) / 0.45);
+            ctx.fillStyle = `rgba(0,0,0,${0.62 * kPop})`;
+            ctx.fillRect(PHONE.x, PHONE.y, PHONE.w, PHONE.h);
+            ctx.save();
+            ctx.translate(ix + iw / 2, iy + 680);
+            ctx.scale(lerp(0.85, 1, kPop), lerp(0.85, 1, kPop));
+            rRect(-340, -240, 680, 480, 34);
+            ctx.fillStyle = PAL.card; ctx.fill(); ctx.strokeStyle = PAL.primary; ctx.lineWidth = 3; ctx.stroke();
+            rRect(-340, -240, 680, 150, [34, 34, 0, 0]);
+            ctx.fillStyle = '#16A34A'; ctx.fill();
+            txt('🏆 VICTORY!', 0, -180, 46, '#FFFFFF', 900, 'center');
+            txt('You won via Checkmate (14. Qh8#)', 0, -125, 23, '#DCFCE7', 700, 'center');
+
+            const stats = [['Brilliant', '1', '#22D3EE'], ['Best', '5', '#81B64C'], ['Blunder', '0', '#EF4444']];
+            stats.forEach(([nm, vl, col], idx) => {
+              const sx = -200 + idx * 200;
+              rRect(sx - 82, -55, 164, 115, 18);
+              ctx.fillStyle = PAL.bgElevated; ctx.fill();
+              txt(vl, sx, -12, 38, col, 900, 'center');
+              txt(nm, sx, 30, 20, PAL.textMuted, 700, 'center');
+            });
+
+            rRect(-295, 95, 590, 74, 22);
+            ctx.fillStyle = PAL.primary; ctx.fill();
+            txt('⚡ Deep Analyze (Tal / Carlsen)', 0, 132, 26, PAL.primaryText, 900, 'center');
+            ctx.restore();
+          }
+        });
+      }
+
+      // =========================================================================
+      // SCENE 2 (17.5 - 25.0s): EXACT AnalysisScreen.tsx POST-MORTEM REPLICA
+      // =========================================================================
+      function renderSceneAnalysis(localT) {
+        drawReelHeaderBanner('03 • CHESS.COM-LEVEL ANALYSIS', 'Tal • Carlsen • Gukesh Deep Scan');
+        const plyStep = localT < 2.2 ? 0.85 : localT < 4.5 ? 4.85 : 12.85;
+        const doneIdx = clamp(Math.floor(plyStep), 1, GAME1_PLIES.length);
+        const curMove = GAME1_PLIES[doneIdx - 1];
+
+        drawPhoneShell(null, (ix, iy, iw) => {
+          // Header
+          txt('‹', ix + 10, iy + 22, 38, PAL.text, 700);
+          txt('Post-Mortem vs Grandmaster Bot', ix + 44, iy + 14, 24, PAL.text, 900);
+          txt('10+0 • Checkmate • Engine: Stockfish-GM', ix + 44, iy + 44, 18, PAL.textMuted, 600);
+
+          // AccRow (White Accuracy | Black Accuracy | ✨ AI Deep Scan) - exact screenshot match!
+          const accY = iy + 80;
+          rRect(ix, accY, 240, 102, 20);
+          ctx.fillStyle = PAL.card; ctx.fill(); ctx.strokeStyle = PAL.cardBorder; ctx.lineWidth = 2; ctx.stroke();
+          txt('White Accuracy', ix + 120, accY + 30, 18, PAL.textMuted, 600, 'center');
+          txt('94.2%', ix + 120, accY + 68, 34, PAL.text, 900, 'center');
+
+          rRect(ix + 256, accY, 240, 102, 20);
+          ctx.fillStyle = PAL.card; ctx.fill(); ctx.strokeStyle = PAL.cardBorder; ctx.stroke();
+          txt('Black Accuracy', ix + 376, accY + 30, 18, PAL.textMuted, 600, 'center');
+          txt('78.4%', ix + 376, accY + 68, 34, PAL.text, 900, 'center');
+
+          rRect(ix + 512, accY, iw - 512, 102, 20);
+          ctx.fillStyle = PAL.primary; ctx.fill();
+          txt('✨ AI Deep Scan', ix + 512 + (iw - 512) / 2, accY + 51, 24, PAL.primaryText, 900, 'center');
+
+          // Per-Match Quality Strip (screenshot match!)
+          const qY = accY + 120;
+          const qBadges = [['Brilliant 1', '#22D3EE'], ['Great 2', '#60A5FA'], ['Best 8', '#81B64C'], ['Blunder 0', '#EF4444']];
+          qBadges.forEach(([label, col], idx) => {
+            const qx = ix + idx * 204;
+            rRect(qx, qY, 190, 44, 22);
+            ctx.fillStyle = PAL.card; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
+            txt(label, qx + 95, qY + 22, 18, col, 800, 'center');
+          });
+
+          // Vertical Eval Bar + Full Chessboard
+          const bY = qY + 62;
+          const evW = 36;
+          const bSize = iw - evW - 18;
+          rRect(ix, bY, evW, bSize, 10);
+          ctx.fillStyle = '#1C1917'; ctx.fill();
+          const wRatio = localT < 2.2 ? 0.72 : localT < 4.5 ? 0.85 : 0.96;
+          const wH = bSize * wRatio;
+          ctx.fillStyle = '#F5F5F4';
+          ctx.fillRect(ix + 2, bY + bSize - wH, evW - 4, wH - 2);
+          txt(curMove.evalStr, ix + evW / 2, bY + bSize - 18, 13, '#111827', 900, 'center');
+
+          drawAppBoard(ix + evW + 18, bY, bSize, GAME1_START_FEN, GAME1_PLIES, plyStep, {
+            arrow: localT < 2.2 ? { from: 'd3', to: 'h7' } : localT < 4.5 ? { from: 'd1', to: 'h5' } : { from: 'h7', to: 'h8' },
+            classBadge: { sq: curMove.to, label: curMove.badge || '★', color: curMove.badge === '!!' ? '#22D3EE' : '#81B64C' },
+          });
+
+          // Controls + Explanation Card ("YE CHAAL KYU CHALI?") exact screenshot replica!
+          const expY = bY + bSize + 24;
+          rRect(ix, expY, iw, 270, 24);
+          ctx.fillStyle = PAL.card; ctx.fill(); ctx.strokeStyle = '#22D3EE'; ctx.lineWidth = 2.5; ctx.stroke();
+          rRect(ix + 20, expY + 18, 166, 40, 14);
+          ctx.fillStyle = 'rgba(34,211,238,0.16)'; ctx.fill();
+          txt(curMove.badge === '!!' ? '!! Brilliant' : '★ Best Move', ix + 103, expY + 38, 19, '#22D3EE', 900, 'center');
+          txt(`${curMove.san} (${curMove.evalStr}) • 1.8s pace`, ix + iw - 24, expY + 38, 20, PAL.text, 800, 'right');
+
+          txt('YE CHAAL KYU CHALI?', ix + 24, expY + 86, 19, PAL.primary, 900);
+          txt('Greek Gift sacrifice se castled King ka h7 shield tut gaya!', ix + 24, expY + 122, 22, PAL.text, 600);
+          txt('ISKA ASAR & BEHTAR OPTION', ix + 24, expY + 168, 19, PAL.accent, 900);
+          txt('Tal & Carlsen top choice: Kxh7 ke baad Ng5+ → Qh5 forced mate.', ix + 24, expY + 206, 21, PAL.textMuted, 600);
+
+          // Momentum Graph Bar
+          const mgY = expY + 288;
+          rRect(ix, mgY, iw, 120, 20);
+          ctx.fillStyle = PAL.card; ctx.fill(); ctx.strokeStyle = PAL.cardBorder; ctx.lineWidth = 2; ctx.stroke();
+          txt('GAME MOMENTUM GRAPH (WHITE ↑ / BLACK ↓)', ix + iw / 2, mgY + 26, 17, PAL.textMuted, 800, 'center');
+          ctx.beginPath();
+          const pts = [0.5, 0.54, 0.49, 0.62, 0.72, 0.78, 0.85, 0.91, 0.97];
+          pts.forEach((p, idx) => {
+            const px = ix + 34 + (idx / (pts.length - 1)) * (iw - 68);
+            const py = mgY + 104 - p * 60;
+            if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          });
+          ctx.strokeStyle = PAL.primary; ctx.lineWidth = 5; ctx.stroke();
+        });
+      }
+
+      // =========================================================================
+      // SCENE 3 (25.0 - 31.5s): EXACT PuzzlesScreen.tsx (5-Move + Square-Blink Hint!)
+      // =========================================================================
+      function renderScenePuzzles(localT) {
+        drawReelHeaderBanner('04 • 5–8 MOVE GM PUZZLES', 'Square-Blink Hints • Philidor Mate');
+        // 0..1.8s: Show Hint Blink ring ONLY on c2! Then 1.8..6.2s: animate Qb3+ -> Nf7+ -> Nh6++ -> Qg8+!! -> Rxg8 -> Nf7#
+        const moveTime = Math.max(0, localT - 1.7);
+        const plyStep = clamp(moveTime / 0.52, 0, PUZZLE_PLIES.length);
+        const blinkWave = localT < 1.8 ? Math.abs(Math.sin(localT * 9.5)) : 0;
+
+        drawPhoneShell('Puzzles', (ix, iy, iw) => {
+          txt('‹', ix + 10, iy + 22, 38, PAL.text, 700);
+          txt('GM Tactical Puzzles', ix + 44, iy + 14, 28, PAL.text, 900);
+          txt('Puzzle #12 • Rating 2550 • 5-Move Smothered Mate', ix + 44, iy + 46, 19, PAL.accent, 700);
+
+          const bSize = iw - 12;
+          const bY = iy + 84;
+          drawAppBoard(ix + 6, bY, bSize, PUZZLE_START_FEN, PUZZLE_PLIES, plyStep, {
+            blinkSq: localT < 1.8 ? 'c2' : null,
+            blinkAlpha: blinkWave,
+          });
+
+          // Fixed-height Feedback Card (zero layout shift!)
+          const fbY = bY + bSize + 28;
+          rRect(ix, fbY, iw, 168, 22);
+          ctx.fillStyle = PAL.card; ctx.fill(); ctx.strokeStyle = localT > 5.8 ? PAL.primary : '#F5C451'; ctx.lineWidth = 2.5; ctx.stroke();
+          if (localT < 1.8) {
+            txt('💡 Hint Active — Piece Square Blinking Only!', ix + 24, fbY + 46, 25, '#F5C451', 900);
+            txt('c2 Queen ko a2-g8 diagonal par lao (Qb3+) taaki Knight', ix + 24, fbY + 96, 21, PAL.text, 600);
+            txt('Nh6++ aur Qg8+!! Rxg8 Nf7# forced smothered mate bane!', ix + 24, fbY + 130, 21, PAL.textMuted, 600);
+          } else {
+            const doneP = Math.floor(plyStep);
+            const curSan = PUZZLE_PLIES[Math.max(0, Math.min(PUZZLE_PLIES.length - 1, doneP - 1))]?.san || 'Qb3+';
+            txt(doneP >= PUZZLE_PLIES.length ? '👑 PUZZLE SOLVED! 5-Move Smothered Mate!' : `⚡ Step ${Math.ceil(doneP / 2)}/5: ${curSan}`, ix + 24, fbY + 48, 25, PAL.primary, 900);
+            txt('1. Qb3+ Kh8  2. Nf7+ Kg8  3. Nh6++ Kh8  4. Qg8+!! Rxg8  5. Nf7#', ix + 24, fbY + 106, 20, PAL.text, 700);
+          }
+
+          // Hint & Solution Action Row
+          const btnY = fbY + 190;
+          rRect(ix, btnY, iw / 2 - 12, 76, 20);
+          ctx.fillStyle = 'rgba(245, 196, 81, 0.16)'; ctx.fill(); ctx.strokeStyle = '#F5C451'; ctx.lineWidth = 2.5; ctx.stroke();
+          txt('💡 Blink Hint', ix + (iw / 2 - 12) / 2, btnY + 38, 24, '#F5C451', 900, 'center');
+
+          rRect(ix + iw / 2 + 12, btnY, iw / 2 - 12, 76, 20);
+          ctx.fillStyle = PAL.primary; ctx.fill();
+          txt('▶ Step Solution', ix + iw / 2 + 12 + (iw / 2 - 12) / 2, btnY + 38, 24, PAL.primaryText, 900, 'center');
+        });
+      }
+
+      // =========================================================================
+      // SCENE 4 (31.5 - 36.0s): AVATARS, STATS & FREE DOWNLOAD OUTRO
+      // =========================================================================
+      function renderSceneOutro(localT) {
+        drawReelHeaderBanner('05 • 100% FREE FOREVER', 'Download CrownChess Now');
+        const k = easeOut(localT / 0.8);
+
+        // Sleek summary card + Brand Crest + Direct Download Pill
+        if (logoLoaded) {
+          ctx.save();
+          ctx.translate(540, 460);
+          const sc = 0.9 + k * 0.1;
+          ctx.scale(sc, sc);
+          ctx.beginPath();
+          ctx.arc(0, 0, 145, 0, Math.PI * 2);
+          ctx.fillStyle = PAL.card; ctx.fill();
+          ctx.lineWidth = 5; ctx.strokeStyle = PAL.primary; ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, 0, 120, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.drawImage(logoImg, -120, -120, 240, 240);
+          ctx.restore();
+        }
+
+        txt('CrownChess', 540, 685, 92, '#FFFFFF', 900, 'center');
+        txt('Zero Paywalls • Pure Chess Mastery', 540, 765, 34, PAL.primary, 800, 'center');
+
+        rRect(110, 845, 860, 560, 32);
+        ctx.fillStyle = PAL.card; ctx.fill(); ctx.strokeStyle = PAL.cardBorder; ctx.lineWidth = 3; ctx.stroke();
+
+        const rows = [
+          '✓  Google Sign-In + Email Photo & 22 Avatars',
+          '✓  200–3000 Adaptive Bot & Play 1v1 Mode',
+          '✓  Johny the GM Live Coach (600–3000)',
+          '✓  Chess.com-Level Deep Analysis & Pace',
+          '✓  5–8 Move Puzzles & Blink Hints',
+          '✓  Worldwide Live Match + Mic Voice Chat',
+        ];
+        rows.forEach((r, idx) => {
+          txt(r, 160, 920 + idx * 80, 30, PAL.text, 700);
+        });
+
+        const pulse = 1 + Math.sin(localT * 5) * 0.03;
+        ctx.save();
+        ctx.translate(540, 1550);
+        ctx.scale(pulse, pulse);
+        rRect(-360, -68, 720, 136, 68);
+        ctx.fillStyle = PAL.primary; ctx.fill();
+        txt('DOWNLOAD ANDROID APK FREE', 0, 2, 36, PAL.primaryText, 900, 'center');
+        ctx.restore();
+
+        txt('crown-chess-server.onrender.com', 540, 1710, 31, PAL.accent, 700, 'center', true);
+      }
+
+      // Audio subtle chimes per transition
       let audioCtx = null;
       let audioDest = null;
       function ensureAudio() {
@@ -286,36 +1086,30 @@
           audioCtx = new AC();
           audioDest = audioCtx.createMediaStreamDestination();
         }
-        if (audioCtx.state === 'suspended') {
-          audioCtx.resume().catch(() => {});
-        }
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
         return audioCtx;
       }
 
-      function playChime(sceneIdx) {
+      function playChime(idx) {
         if (!soundOn) return;
         const ac = ensureAudio();
         if (!ac) return;
-        const freqs = [261.63, 329.63, 392.0, 440.0, 523.25, 659.25];
-        const base = freqs[sceneIdx % freqs.length];
+        const f = [293.66, 369.99, 440.0, 523.25, 587.33][idx % 5];
         const now = ac.currentTime;
-        [base, base * 1.5].forEach((f, idx) => {
-          const osc = ac.createOscillator();
-          const gain = ac.createGain();
-          osc.type = idx === 0 ? 'triangle' : 'sine';
-          osc.frequency.setValueAtTime(f, now);
-          gain.gain.setValueAtTime(0.001, now);
-          gain.gain.exponentialRampToValueAtTime(0.07, now + 0.04);
-          gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.55);
-          osc.connect(gain);
-          gain.connect(ac.destination);
-          if (audioDest) gain.connect(audioDest);
-          osc.start(now);
-          osc.stop(now + 0.58);
-        });
+        const osc = ac.createOscillator();
+        const g = ac.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, now);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.exponentialRampToValueAtTime(0.06, now + 0.04);
+        g.gain.exponentialRampToValueAtTime(0.0005, now + 0.45);
+        osc.connect(g);
+        g.connect(ac.destination);
+        if (audioDest) g.connect(audioDest);
+        osc.start(now);
+        osc.stop(now + 0.48);
       }
 
-      // Render scene chips
       const chipEls = SCENES.map((s) => {
         const b = document.createElement('button');
         b.type = 'button';
@@ -331,553 +1125,43 @@
         return b;
       });
 
-      const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
-      const lerp = (a, b, k) => a + (b - a) * k;
-      const easeOut = (k) => 1 - Math.pow(1 - clamp(k, 0, 1), 3);
+      function drawFrame(timeSec) {
+        const safeTime = clamp(timeSec, 0, DURATION);
+        ctx.fillStyle = PAL.bg;
+        ctx.fillRect(0, 0, W, H);
 
-      function roundRect(x, y, w, h, r) {
-        ctx.beginPath();
-        ctx.roundRect(x, y, w, h, r);
-      }
-
-      function drawTextCenter(text, x, y, size, color, weight = 800, font = 'Outfit') {
-        ctx.font = `${weight} ${size}px "${font}", system-ui, sans-serif`;
-        ctx.fillStyle = color;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(text, x, y);
-      }
-
-      function drawWrapCenter(text, x, y, maxW, lineH, size, color, weight = 600) {
-        ctx.font = `${weight} ${size}px "Outfit", system-ui, sans-serif`;
-        ctx.fillStyle = color;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        const words = text.split(' ');
-        const lines = [];
-        let cur = '';
-        for (const w of words) {
-          const test = cur ? `${cur} ${w}` : w;
-          if (ctx.measureText(test).width > maxW && cur) {
-            lines.push(cur);
-            cur = w;
-          } else {
-            cur = test;
-          }
-        }
-        if (cur) lines.push(cur);
-        lines.forEach((ln, idx) => ctx.fillText(ln, x, y + idx * lineH));
-      }
-
-      function drawBadge(text, x, y, bg, border, fg) {
-        ctx.font = '800 26px "JetBrains Mono", monospace';
-        const tw = ctx.measureText(text).width + 44;
-        roundRect(x - tw / 2, y - 28, tw, 56, 28);
-        ctx.fillStyle = bg;
-        ctx.fill();
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = border;
-        ctx.stroke();
-        drawTextCenter(text, x, y + 1, 25, fg, 800, 'JetBrains Mono');
-      }
-
-      function drawMiniBoard(cx, cy, size, piecesFn) {
-        const sq = size / 8;
-        const x0 = cx - size / 2;
-        const y0 = cy - size / 2;
-        // 3D base slab
-        roundRect(x0 - 14, y0 - 14, size + 28, size + 44, 30);
-        ctx.fillStyle = '#122219';
-        ctx.fill();
-        ctx.strokeStyle = '#2d4d3a';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-
-        ctx.save();
-        roundRect(x0, y0, size, size, 18);
-        ctx.clip();
-        for (let r = 0; r < 8; r++) {
-          for (let f = 0; f < 8; f++) {
-            const light = (r + f) % 2 === 0;
-            ctx.fillStyle = light ? '#ebebd0' : '#4a7c59';
-            ctx.fillRect(x0 + f * sq, y0 + r * sq, sq + 0.5, sq + 0.5);
-          }
-        }
-        if (piecesFn) piecesFn(x0, y0, sq);
-        ctx.restore();
-      }
-
-      function drawPieceGlyph(symbol, x0, y0, sq, fileIdx, rankIdx, white = true) {
-        const px = x0 + (fileIdx + 0.5) * sq;
-        const py = y0 + (rankIdx + 0.53) * sq;
-        ctx.save();
-        ctx.font = `900 ${Math.round(sq * 0.78)}px "Segoe UI Symbol", "Apple Color Emoji", serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = 'rgba(0,0,0,0.42)';
-        ctx.fillText(symbol, px + 2, py + 4);
-        ctx.fillStyle = white ? '#ffffff' : '#111827';
-        ctx.strokeStyle = white ? '#0f172a' : '#f8fafc';
-        ctx.lineWidth = 3;
-        ctx.strokeText(symbol, px, py);
-        ctx.fillText(symbol, px, py);
-        ctx.restore();
-      }
-
-      function drawBackground(timeSec) {
-        const grad = ctx.createLinearGradient(0, 0, 0, H);
-        grad.addColorStop(0, '#07150e');
-        grad.addColorStop(0.5, '#09120d');
-        grad.addColorStop(1, '#040906');
+        // Subtle ambient emerald top spotlight
+        const grad = ctx.createRadialGradient(540, 320, 40, 540, 540, 820);
+        grad.addColorStop(0, 'rgba(129, 182, 76, 0.14)');
+        grad.addColorStop(1, 'rgba(14, 20, 16, 0)');
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, W, H);
 
-        // Ambient glow orb
-        const orbY = 620 + Math.sin(timeSec * 0.7) * 90;
-        const orb = ctx.createRadialGradient(W / 2, orbY, 30, W / 2, orbY, 540);
-        orb.addColorStop(0, 'rgba(34, 197, 94, 0.20)');
-        orb.addColorStop(0.6, 'rgba(245, 185, 66, 0.06)');
-        orb.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.fillStyle = orb;
-        ctx.fillRect(0, 0, W, H);
-
-        // Rising dust particles
-        particles.forEach((p) => {
-          const py = (p.y - timeSec * p.speed + H * 10) % H;
-          ctx.beginPath();
-          ctx.arc(p.x, py, p.r, 0, Math.PI * 2);
-          ctx.fillStyle = p.gold
-            ? `rgba(245, 185, 66, ${p.alpha})`
-            : `rgba(34, 197, 94, ${p.alpha})`;
-          ctx.fill();
-        });
-      }
-
-      function drawPersistentHud(sceneIdx, timeSec) {
-        // Top slim progress bar across 36s
-        ctx.fillStyle = 'rgba(255,255,255,0.09)';
-        ctx.fillRect(48, 52, W - 96, 8);
-        const progGrad = ctx.createLinearGradient(48, 52, W - 48, 52);
-        progGrad.addColorStop(0, '#22c55e');
-        progGrad.addColorStop(1, '#f5b942');
-        ctx.fillStyle = progGrad;
-        ctx.fillRect(48, 52, (W - 96) * clamp(timeSec / DURATION, 0, 1), 8);
-
-        // Watermark header pill
-        roundRect(48, 86, 360, 66, 33);
-        ctx.fillStyle = 'rgba(13, 25, 18, 0.85)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(34, 197, 94, 0.4)';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        if (logoLoaded) {
-          ctx.save();
-          roundRect(62, 97, 44, 44, 12);
-          ctx.clip();
-          ctx.drawImage(logoImg, 62, 97, 44, 44);
-          ctx.restore();
-        }
-        drawTextCenter('CrownChess', 202, 120, 30, '#ffffff', 900);
-
-        drawBadge(`0${sceneIdx + 1}/06`, W - 134, 119, 'rgba(245, 185, 66, 0.14)', 'rgba(245, 185, 66, 0.5)', '#f5b942');
-
-        // Bottom caption rail
-        drawTextCenter('100% FREE FOREVER • ANDROID & WEB', W / 2, H - 72, 24, '#7aa08c', 700, 'JetBrains Mono');
-      }
-
-      function renderScene0(localT) {
-        const k = easeOut(localT / 1.1);
-        const pulse = 1 + Math.sin(localT * 4) * 0.03;
-
-        drawBadge('CHESS.COM LEVEL • ZERO PAYWALLS', W / 2, 320, 'rgba(34, 197, 94, 0.14)', '#22c55e', '#4ade80');
-
-        // Emblem circle
-        ctx.save();
-        ctx.translate(W / 2, 620);
-        ctx.scale(k * pulse, k * pulse);
-        ctx.beginPath();
-        ctx.arc(0, 0, 175, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(17, 36, 25, 0.95)';
-        ctx.fill();
-        ctx.lineWidth = 5;
-        ctx.strokeStyle = '#f5b942';
-        ctx.stroke();
-        if (logoLoaded) {
-          ctx.save();
-          ctx.beginPath();
-          ctx.arc(0, 0, 145, 0, Math.PI * 2);
-          ctx.clip();
-          ctx.drawImage(logoImg, -145, -145, 290, 290);
-          ctx.restore();
-        } else {
-          drawTextCenter('♛', 0, 8, 170, '#f5b942', 900);
-        }
-        ctx.restore();
-
-        const ty = lerp(1040, 960, k);
-        drawTextCenter('Play Like a', W / 2, ty, 82, '#ffffff', 900);
-        drawTextCenter('Grandmaster.', W / 2, ty + 96, 94, '#f5b942', 900);
-
-        drawWrapCenter(
-          'Adaptive 3000 Elo Bot, AI GM Coach, Deep Analysis, 5-8 Move Puzzles & Live Voice Chat.',
-          W / 2,
-          1210,
-          840,
-          50,
-          36,
-          '#b6cec1',
-          600
-        );
-
-        // 3 Hero Stat Pills
-        const pills = [
-          ['200–3000', 'Bot & Coach Elo'],
-          ['5–8 Move', 'GM Puzzles'],
-          ['FREE', 'Every Pro Tool']
-        ];
-        pills.forEach(([big, sub], idx) => {
-          const px = 200 + idx * 340;
-          const py = 1480;
-          roundRect(px - 145, py - 95, 290, 190, 28);
-          ctx.fillStyle = 'rgba(16, 30, 22, 0.92)';
-          ctx.fill();
-          ctx.strokeStyle = idx === 1 ? '#f5b942' : '#264534';
-          ctx.lineWidth = 2.5;
-          ctx.stroke();
-          drawTextCenter(big, px, py - 24, 42, idx === 2 ? '#4ade80' : '#ffffff', 900);
-          drawTextCenter(sub, px, py + 38, 24, '#8eaba0', 600);
-        });
-      }
-
-      function renderScene1(localT) {
-        drawBadge('MORPHY BRILLIANCY • 3D & 2D BOARDS', W / 2, 270, 'rgba(56, 189, 248, 0.14)', '#38bdf8', '#7dd3fc');
-        drawTextCenter('16. Qb8+!! Checkmate', W / 2, 370, 68, '#ffffff', 900);
-        drawTextCenter('Crisp boards with Brilliant (!!) detection', W / 2, 442, 33, '#9dc0ae', 600);
-
-        // Slide Queen b3 -> b8 during 1.0..2.4s, then Rook d1 -> d8 during 3.4..4.6s
-        const qMove = easeOut((localT - 0.8) / 1.1);
-        const nTake = easeOut((localT - 2.1) / 0.8);
-        const rMove = easeOut((localT - 3.2) / 1.0);
-
-        drawMiniBoard(W / 2, 920, 760, (x0, y0, sq) => {
-          // Highlight from/to squares
-          if (localT > 0.8) {
-            ctx.fillStyle = 'rgba(56, 189, 248, 0.42)';
-            ctx.fillRect(x0 + 1 * sq, y0 + 0 * sq, sq, sq);
-          }
-          if (localT > 3.2) {
-            ctx.fillStyle = 'rgba(239, 68, 68, 0.45)';
-            ctx.fillRect(x0 + 4 * sq, y0 + 0 * sq, sq, sq);
-          }
-
-          drawPieceGlyph('♚', x0, y0, sq, 4, 0, false);
-          drawPieceGlyph('♜', x0, y0, sq, 3, 2, false);
-          drawPieceGlyph('♝', x0, y0, sq, 6, 3, true);
-
-          if (localT < 2.9) {
-            const qx = 1;
-            const qy = lerp(5, 0, qMove);
-            drawPieceGlyph('♛', x0, y0, sq, qx, qy, true);
-          }
-          if (localT < 4.2) {
-            const nx = lerp(2, 1, nTake);
-            const ny = lerp(2, 0, nTake);
-            drawPieceGlyph('♞', x0, y0, sq, nx, ny, false);
-          }
-          const rx = 3;
-          const ry = lerp(7, 0, rMove);
-          drawPieceGlyph('♜', x0, y0, sq, rx, ry, true);
-        });
-
-        // Brilliant toast card
-        const cardY = lerp(1520, 1455, easeOut((localT - 1.2) / 0.8));
-        roundRect(80, cardY, W - 160, 220, 30);
-        ctx.fillStyle = 'rgba(13, 28, 20, 0.96)';
-        ctx.fill();
-        ctx.strokeStyle = localT > 3.8 ? '#ef4444' : '#38bdf8';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-
-        const title = localT > 3.8 ? '👑 17. Rd8# — CHECKMATE!' : '!! 16. Qb8+ — BRILLIANT SACRIFICE';
-        drawTextCenter(title, W / 2, cardY + 72, 42, localT > 3.8 ? '#fca5a5' : '#38bdf8', 900);
-        drawWrapCenter(
-          localT > 3.8
-            ? 'Instant Game-Over overlay & complete post-mortem trigger with 0ms lag.'
-            : 'Queen sacrifice deflects the defender — forcing mate on the d-file!',
-          W / 2,
-          cardY + 138,
-          820,
-          44,
-          31,
-          '#c5ded0',
-          600
-        );
-      }
-
-      function renderScene2(localT) {
-        drawBadge('JOHNY THE GM + 3000 BOT + 1v1', W / 2, 270, 'rgba(34, 197, 94, 0.14)', '#22c55e', '#4ade80');
-        drawTextCenter('Train, Battle & Play 1v1', W / 2, 370, 68, '#ffffff', 900);
-        drawTextCenter('Live Coach + Adaptive Bot + Offline Same-Phone Mode', W / 2, 444, 30, '#9dc0ae', 600);
-
-        // Card 1: Johny the GM Coach hint toast
-        roundRect(78, 540, W - 156, 360, 34);
-        ctx.fillStyle = 'rgba(15, 31, 22, 0.95)';
-        ctx.fill();
-        ctx.strokeStyle = '#f5b942';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-        drawBadge('🎓 JOHNY THE GM • COACH MODE (1800)', W / 2, 620, 'rgba(245, 185, 66, 0.16)', '#f5b942', '#fde68a');
-        drawWrapCenter(
-          '"Ruk ja bhai! Kya yaha aapki Queen par koi hidden attack to nahi ban raha? Undo karke check kar!"',
-          W / 2,
-          735,
-          820,
-          48,
-          34,
-          '#ffffff',
-          700
-        );
-        drawBadge('↩ Tap Undo & Rethink + 0px Board Shift', W / 2, 845, 'rgba(34, 197, 94, 0.18)', '#22c55e', '#86efac');
-
-        // Card 2: Single Elo Slider Bot (200 -> 3000)
-        roundRect(78, 955, W - 156, 310, 34);
-        ctx.fillStyle = 'rgba(13, 25, 19, 0.95)';
-        ctx.fill();
-        ctx.strokeStyle = '#264534';
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-        const eloVal = Math.round(lerp(600, 3000, easeOut(localT / 3.5)) / 50) * 50;
-        drawTextCenter(`🤖 Adaptive Bot Rating: ${eloVal} ELO`, W / 2, 1035, 42, '#ffffff', 900);
-        // Slider track
-        roundRect(140, 1115, W - 280, 26, 13);
-        ctx.fillStyle = '#1e3528';
-        ctx.fill();
-        const sliderW = ((eloVal - 200) / 2800) * (W - 280);
-        roundRect(140, 1115, sliderW, 26, 13);
-        ctx.fillStyle = '#22c55e';
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(140 + sliderW, 1128, 24, 0, Math.PI * 2);
-        ctx.fillStyle = '#f5b942';
-        ctx.fill();
-        drawTextCenter('Anti-blunder search + Endgame conversion', W / 2, 1205, 29, '#95b7a5', 600);
-
-        // Card 3: Play 1v1 Same Phone
-        roundRect(78, 1320, W - 156, 310, 34);
-        ctx.fillStyle = 'rgba(13, 25, 19, 0.95)';
-        ctx.fill();
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-        drawTextCenter('⚔️ Play 1 v 1 (Same Phone Mode)', W / 2, 1410, 42, '#7dd3fc', 900);
-        drawWrapCenter(
-          'Sit face-to-face on one screen — both clocks, captured pieces & instant Undo / Rematch!',
-          W / 2,
-          1500,
-          810,
-          44,
-          31,
-          '#cde3d7',
-          600
-        );
-      }
-
-      function renderScene3(localT) {
-        drawBadge('TAL • CARLSEN • GUKESH ENGINE', W / 2, 270, 'rgba(168, 85, 247, 0.16)', '#a855f7', '#e9d5ff');
-        drawTextCenter('Chess.com-Level Analysis', W / 2, 370, 66, '#ffffff', 900);
-        drawTextCenter('Move-by-move accuracy, time pace & dual comparison', W / 2, 444, 30, '#9dc0ae', 600);
-
-        // Player Comparison Cards
-        const k = easeOut(localT / 1.2);
-        const wAcc = (lerp(0, 92.4, k)).toFixed(1);
-        const bAcc = (lerp(0, 78.8, k)).toFixed(1);
-
-        [
-          { x: 300, label: 'YOU (WHITE)', acc: `${wAcc}%`, color: '#4ade80', pace: 'Avg 3.2s' },
-          { x: 780, label: 'OPPONENT', acc: `${bAcc}%`, color: '#38bdf8', pace: 'Avg 4.9s' }
-        ].forEach((c) => {
-          roundRect(c.x - 210, 530, 420, 260, 30);
-          ctx.fillStyle = 'rgba(15, 30, 22, 0.95)';
-          ctx.fill();
-          ctx.strokeStyle = c.color;
-          ctx.lineWidth = 2.5;
-          ctx.stroke();
-          drawTextCenter(c.label, c.x, 588, 25, '#9ec0ae', 800, 'JetBrains Mono');
-          drawTextCenter(c.acc, c.x, 668, 72, c.color, 900);
-          drawTextCenter(c.pace, c.x, 742, 27, '#d1e5da', 600);
-        });
-
-        // Momentum spline card
-        roundRect(78, 845, W - 156, 360, 32);
-        ctx.fillStyle = 'rgba(11, 22, 16, 0.96)';
-        ctx.fill();
-        ctx.strokeStyle = '#254433';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        drawTextCenter('GAME MOMENTUM & TRAP GUARD SEARCH', W / 2, 905, 27, '#8bb39d', 800, 'JetBrains Mono');
-
-        ctx.beginPath();
-        const pts = [0.5, 0.48, 0.56, 0.52, 0.65, 0.45, 0.72, 0.81, 0.88, 0.96];
-        const drawCount = Math.max(2, Math.floor(pts.length * clamp(localT / 2.6, 0.15, 1)));
-        for (let i = 0; i < drawCount; i++) {
-          const px = 140 + (i / (pts.length - 1)) * (W - 280);
-          const py = 1140 - pts[i] * 180;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.strokeStyle = '#22c55e';
-        ctx.lineWidth = 7;
-        ctx.stroke();
-
-        // Quality Breakdown grid
-        const tags = [
-          ['!! Brilliant', '2', '#38bdf8'],
-          ['! Great', '4', '#60a5fa'],
-          ['★ Best', '14', '#4ade80'],
-          ['?! Inaccuracy', '2', '#eab308'],
-          ['? Mistake', '1', '#f97316'],
-          ['?? Blunder', '0', '#ef4444']
-        ];
-        tags.forEach(([name, num, col], i) => {
-          const colIdx = i % 3;
-          const rowIdx = Math.floor(i / 3);
-          const cx = 216 + colIdx * 324;
-          const cy = 1355 + rowIdx * 175;
-          roundRect(cx - 142, cy - 68, 284, 136, 24);
-          ctx.fillStyle = 'rgba(15, 30, 22, 0.95)';
-          ctx.fill();
-          ctx.strokeStyle = col;
-          ctx.lineWidth = 2;
-          ctx.stroke();
-          drawTextCenter(num, cx, cy - 16, 48, col, 900);
-          drawTextCenter(name, cx, cy + 36, 25, '#d6e8de', 700);
-        });
-      }
-
-      function renderScene4(localT) {
-        drawBadge('5–8 MOVE PUZZLES • LIVE VOICE CHAT', W / 2, 270, 'rgba(245, 185, 66, 0.16)', '#f5b942', '#fde68a');
-        drawTextCenter('Tactical Brain + Live Mic', W / 2, 370, 68, '#ffffff', 900);
-        drawTextCenter('Square-Blink Hint + 22 Custom Avatars + Email Photo', W / 2, 444, 30, '#9dc0ae', 600);
-
-        // Mini Puzzle board with BLINKING golden hint ring on f7/e5 (no solid fill!)
-        drawMiniBoard(W / 2, 855, 620, (x0, y0, sq) => {
-          drawPieceGlyph('♚', x0, y0, sq, 6, 0, false);
-          drawPieceGlyph('♞', x0, y0, sq, 4, 2, true);
-          drawPieceGlyph('♛', x0, y0, sq, 3, 4, true);
-          drawPieceGlyph('♜', x0, y0, sq, 5, 0, false);
-
-          // Square blink ring animation (only outline ring + center pulse dot!)
-          const blinkWave = Math.abs(Math.sin(localT * 5.2));
-          if (blinkWave > 0.15) {
-            const bx = x0 + 4 * sq + 6;
-            const by = y0 + 2 * sq + 6;
-            ctx.strokeStyle = `rgba(250, 204, 21, ${0.4 + blinkWave * 0.6})`;
-            ctx.lineWidth = 8;
-            roundRect(bx, by, sq - 12, sq - 12, 12);
-            ctx.stroke();
-            ctx.beginPath();
-            ctx.arc(x0 + 4.5 * sq, y0 + 2.5 * sq, 10 + blinkWave * 8, 0, Math.PI * 2);
-            ctx.fillStyle = `rgba(250, 204, 21, ${blinkWave * 0.9})`;
-            ctx.fill();
-          }
-        });
-
-        drawBadge('STEP 3 OF 7 • PHILIDOR SMOTHERED COMBINATION', W / 2, 1245, 'rgba(34, 197, 94, 0.15)', '#22c55e', '#86efac');
-
-        // Voice Chat & Avatars Showcase Card
-        roundRect(78, 1320, W - 156, 330, 32);
-        ctx.fillStyle = 'rgba(13, 27, 20, 0.95)';
-        ctx.fill();
-        ctx.strokeStyle = '#22c55e';
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-        drawTextCenter('🎙️ Player-to-Player Live Mic Chat', W / 2, 1400, 40, '#ffffff', 900);
-
-        // Live audio waveform bars
-        for (let i = 0; i < 18; i++) {
-          const barH = 18 + Math.abs(Math.sin(localT * 9 + i * 0.65)) * 54;
-          const bx = 215 + i * 38;
-          roundRect(bx, 1500 - barH / 2, 18, barH, 9);
-          ctx.fillStyle = i % 2 === 0 ? '#22c55e' : '#38bdf8';
-          ctx.fill();
-        }
-        drawTextCenter('22 Avatars + Instant Google Email Photo Sync', W / 2, 1588, 30, '#f5b942', 800);
-      }
-
-      function renderScene5(localT) {
-        const k = easeOut(localT / 1.0);
-        const pulse = 1 + Math.sin(localT * 5.2) * 0.035;
-
-        drawBadge('READY TO PLAY FOR FREE?', W / 2, 340, 'rgba(34, 197, 94, 0.18)', '#22c55e', '#4ade80');
-        drawTextCenter('Download', W / 2, 500, 92, '#ffffff', 900);
-        drawTextCenter('CrownChess', W / 2, 608, 108, '#f5b942', 900);
-
-        // Checklist card
-        roundRect(92, 740, W - 184, 520, 36);
-        ctx.fillStyle = 'rgba(14, 28, 20, 0.96)';
-        ctx.fill();
-        ctx.strokeStyle = '#2c4f3b';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-
-        const bullets = [
-          '✓ Johny the GM Coach (600–3000)',
-          '✓ Chess.com-Level Deep Analysis',
-          '✓ 200–3000 Adaptive Bot & 1v1 Mode',
-          '✓ 5–8 Move Puzzles & Blink Hints',
-          '✓ Worldwide Matches + Live Voice Chat'
-        ];
-        bullets.forEach((b, idx) => {
-          const rowAlpha = clamp((localT - idx * 0.25) * 2.5, 0, 1);
-          drawTextCenter(b, W / 2, 835 + idx * 82, 36, `rgba(232, 246, 238, ${rowAlpha})`, 800);
-        });
-
-        // Pulsing Download CTA Pill
-        ctx.save();
-        ctx.translate(W / 2, 1460);
-        ctx.scale(k * pulse, k * pulse);
-        roundRect(-360, -76, 720, 152, 76);
-        const btnG = ctx.createLinearGradient(-360, 0, 360, 0);
-        btnG.addColorStop(0, '#22c55e');
-        btnG.addColorStop(1, '#16a34a');
-        ctx.fillStyle = btnG;
-        ctx.fill();
-        drawTextCenter('DOWNLOAD ANDROID APK FREE', 0, 2, 39, '#04140a', 900);
-        ctx.restore();
-
-        drawTextCenter('crown-chess-server.onrender.com', W / 2, 1660, 33, '#7dd3fc', 700, 'JetBrains Mono');
-      }
-
-      function drawFrame(timeSec) {
-        const safeTime = clamp(timeSec, 0, DURATION);
-        drawBackground(safeTime);
-        const sceneIdx = Math.max(0, Math.min(5, Math.floor(safeTime / 6)));
-        const localT = clamp(safeTime - sceneIdx * 6, 0, 6);
+        let sceneIdx = SCENES.findIndex((s) => safeTime >= s.start && safeTime < s.end);
+        if (sceneIdx === -1) sceneIdx = SCENES.length - 1;
+        const localT = safeTime - SCENES[sceneIdx].start;
 
         if (sceneIdx !== lastChimedScene && playing) {
           lastChimedScene = sceneIdx;
           playChime(sceneIdx);
         }
 
-        if (sceneIdx === 0) renderScene0(localT);
-        else if (sceneIdx === 1) renderScene1(localT);
-        else if (sceneIdx === 2) renderScene2(localT);
-        else if (sceneIdx === 3) renderScene3(localT);
-        else if (sceneIdx === 4) renderScene4(localT);
-        else renderScene5(localT);
-
-        drawPersistentHud(sceneIdx, safeTime);
+        if (sceneIdx === 0) renderSceneHome(localT);
+        else if (sceneIdx === 1) renderSceneMatch(localT);
+        else if (sceneIdx === 2) renderSceneAnalysis(localT);
+        else if (sceneIdx === 3) renderScenePuzzles(localT);
+        else renderSceneOutro(localT);
 
         scrubber.value = safeTime.toFixed(2);
         timeLabel.textContent = `${safeTime.toFixed(1).padStart(4, '0')}s / ${DURATION.toFixed(1)}s`;
-        sceneLabel.textContent = `Scene ${sceneIdx + 1}/6: ${SCENES[sceneIdx].title}`;
+        sceneLabel.textContent = `Scene ${sceneIdx + 1}/5: ${SCENES[sceneIdx].title}`;
         chipEls.forEach((el, idx) => el.classList.toggle('active', idx === sceneIdx));
       }
 
       function tick(now) {
         const dt = Math.max(0, Math.min(0.1, (now - lastTs) / 1000));
         lastTs = now;
-        if (playing && !isRecording) {
+        if (playing && !isRecording && spritesReady) {
           t += dt;
           if (t >= DURATION) t = 0;
         }
@@ -914,8 +1198,11 @@
 
       exportBtn.addEventListener('click', async () => {
         if (isRecording) return;
+        if (!spritesReady) {
+          await preloadPieces();
+        }
         if (typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
-          statusBox.textContent = 'Your browser does not support canvas MediaRecorder export. Open in desktop Chrome or Microsoft Edge.';
+          statusBox.textContent = 'Browser lacks captureStream / MediaRecorder. Open in desktop Edge or Chrome.';
           return;
         }
 
@@ -923,9 +1210,10 @@
         playing = true;
         t = 0;
         lastChimedScene = -1;
+        window.__lastExportedBlob = null;
         exportBtn.disabled = true;
-        exportBtn.textContent = '⏺ Recording 36s Reel... (0%)';
-        statusBox.textContent = 'Recording full 1080×1920 @ 60fps Reel... Keep this tab open for 36 seconds; file will auto-download when done!';
+        exportBtn.textContent = '⏺ Recording 60 FPS MP4... (0%)';
+        statusBox.textContent = 'Recording full 1080×1920 @ 60fps CrownChess Reel (10 Mbps)... Keep open for 36s.';
 
         const stream = canvas.captureStream(60);
         const ac = ensureAudio();
@@ -938,20 +1226,18 @@
           { mime: 'video/mp4;codecs=avc1', ext: 'mp4' },
           { mime: 'video/mp4', ext: 'mp4' },
           { mime: 'video/webm;codecs=vp9', ext: 'webm' },
-          { mime: 'video/webm;codecs=vp8', ext: 'webm' },
           { mime: 'video/webm', ext: 'webm' },
         ];
         const picked = mimeCandidates.find((c) => MediaRecorder.isTypeSupported(c.mime)) || { mime: 'video/webm', ext: 'webm' };
-        const mimeType = picked.mime;
         const fileName = `CrownChess-36s-Reel.${picked.ext}`;
 
         const chunks = [];
-        const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 3800000 });
+        const recorder = new MediaRecorder(stream, { mimeType: picked.mime, videoBitsPerSecond: 10000000 });
         recorder.ondataavailable = (ev) => {
           if (ev.data && ev.data.size > 0) chunks.push(ev.data);
         };
         recorder.onstop = () => {
-          const blob = new Blob(chunks, { type: mimeType });
+          const blob = new Blob(chunks, { type: picked.mime });
           window.__lastExportedBlob = blob;
           window.__lastExportedName = fileName;
           const url = URL.createObjectURL(blob);
@@ -964,23 +1250,22 @@
           setTimeout(() => URL.revokeObjectURL(url), 5000);
           isRecording = false;
           exportBtn.disabled = false;
-          exportBtn.textContent = '🎬 Record & Download 36s Video (.mp4/.webm)';
-          statusBox.innerHTML = `✅ Saved <strong>${fileName}</strong>! Ready for Instagram Reels, YouTube Shorts &amp; WhatsApp Status.`;
+          exportBtn.textContent = '🎬 Record & Download 36s MP4';
+          statusBox.innerHTML = `✅ Exported crisp 60fps <strong>${fileName}</strong>!`;
         };
 
-        recorder.start(250);
+        recorder.start(200);
         const recStart = performance.now();
-
         function recStep() {
           const elapsed = Math.max(0, (performance.now() - recStart) / 1000);
           t = Math.min(DURATION, elapsed);
           drawFrame(t);
           const pct = Math.min(100, Math.round((elapsed / DURATION) * 100));
-          exportBtn.textContent = `⏺ Recording 36s Reel... (${pct}%)`;
+          exportBtn.textContent = `⏺ Recording 60 FPS MP4... (${pct}%)`;
           if (elapsed < DURATION) {
             setTimeout(recStep, 16);
           } else {
-            setTimeout(() => recorder.stop(), 200);
+            setTimeout(() => recorder.stop(), 220);
           }
         }
         recStep();
