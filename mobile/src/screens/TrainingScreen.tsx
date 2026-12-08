@@ -17,6 +17,7 @@ import { useTheme } from '../context/ThemeContext';
 import { fetchBrilliantMoments, fetchLast30Matches } from '../services/firestoreService';
 import { buildPersonalTrainingReport } from '../services/trainingCoach';
 import { BrilliantMoment, MatchRecord } from '../types/chess';
+import { AdBannerSlot } from '../components/AdBannerSlot';
 import { ChessBoardView } from '../components/ChessBoardView';
 
 const TRAINER_PRESETS = [600, 1000, 1400, 2000, 2500, 3000];
@@ -246,6 +247,8 @@ export function TrainingScreen() {
             ))}
           </ScrollView>
         )}
+
+        <AdBannerSlot placement="training_bottom" />
       </ScrollView>
 
       {/* Brilliant Moves Planning & Famous Games Modal */}

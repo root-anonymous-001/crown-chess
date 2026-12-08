@@ -2,13 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { Platform } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import Constants from 'expo-constants';
-import {
-  exchangeCodeAsync,
-  makeRedirectUri,
-  ResponseType,
-  useAuthRequest,
-  useAutoDiscovery,
-} from 'expo-auth-session';
+import * as Google from 'expo-auth-session/providers/google';
 import {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
@@ -23,6 +17,18 @@ import { UserProfile } from '../types/chess';
 import { completeOnboarding, getOrCreateUserProfile } from '../services/firestoreService';
 
 WebBrowser.maybeCompleteAuthSession();
+
+function getNativeGoogleSignin() {
+  try {
+    // Only linked in custom EAS/native builds (safely returns null in Expo Go)
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const mod = require('@react-native-google-signin/google-signin');
+    if (mod?.GoogleSignin && typeof mod.GoogleSignin.signIn === 'function') {
+      return mod;
+    }
+  } catch {}
+  return null;
+}
 
 interface AuthContextValue {
   userProfile: UserProfile | null;
@@ -56,40 +62,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
 
   const isExpoGo = Constants.appOwnership === 'expo';
-  const hasNativeAndroidClient = Platform.OS === 'android' && Boolean(GOOGLE_ANDROID_CLIENT_ID) && !isExpoGo;
-  const activeClientId = hasNativeAndroidClient ? GOOGLE_ANDROID_CLIENT_ID : GOOGLE_WEB_CLIENT_ID;
-  const androidReversedScheme = hasNativeAndroidClient
-    ? `com.googleusercontent.apps.${GOOGLE_ANDROID_CLIENT_ID.split('.apps.googleusercontent.com')[0]}`
-    : 'crownchess';
+  const nativeGoogleRef = useRef<any>(getNativeGoogleSignin());
 
-  const redirectUri = useMemo(
-    () =>
-      hasNativeAndroidClient
-        ? `${androidReversedScheme}:/oauth2redirect`
-        : makeRedirectUri({
-            scheme: 'crownchess',
-          }),
-    [androidReversedScheme, hasNativeAndroidClient]
-  );
+  useEffect(() => {
+    const ng = nativeGoogleRef.current;
+    if (ng?.GoogleSignin) {
+      try {
+        ng.GoogleSignin.configure({
+          webClientId: GOOGLE_WEB_CLIENT_ID,
+          offlineAccess: false,
+        });
+      } catch {}
+    }
+  }, []);
 
-  const discovery = useAutoDiscovery('https://accounts.google.com');
-  const stableNonce = useRef(`nonce_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`).current;
+  const redirectUri = useMemo(() => {
+    if (Platform.OS === 'android' && GOOGLE_ANDROID_CLIENT_ID && !isExpoGo) {
+      const rev = `com.googleusercontent.apps.${GOOGLE_ANDROID_CLIENT_ID.split('.apps.googleusercontent.com')[0]}`;
+      return `${rev}:/oauth2redirect`;
+    }
+    return undefined;
+  }, [isExpoGo]);
 
-  const authRequestConfig = useMemo(
-    () => ({
-      clientId: activeClientId,
-      scopes: ['openid', 'profile', 'email'],
-      redirectUri,
-      responseType: hasNativeAndroidClient ? ResponseType.Code : ResponseType.IdToken,
-      usePKCE: hasNativeAndroidClient,
-      extraParams: {
-        nonce: stableNonce,
-      },
-    }),
-    [activeClientId, redirectUri, hasNativeAndroidClient, stableNonce]
-  );
-
-  const [request, response, promptAsync] = useAuthRequest(authRequestConfig, discovery);
+  // Web/Expo-Go fallback via official Google provider (never injects illegal nonce on Code flow!)
+  const [request, response, promptAsync] = Google.useAuthRequest({
+    androidClientId: GOOGLE_ANDROID_CLIENT_ID,
+    iosClientId: GOOGLE_WEB_CLIENT_ID,
+    webClientId: GOOGLE_WEB_CLIENT_ID,
+    scopes: ['openid', 'profile', 'email'],
+    ...(redirectUri ? { redirectUri } : {}),
+  });
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
@@ -99,11 +101,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       try {
+        const googleProviderPhoto =
+          fbUser.photoURL ||
+          fbUser.providerData?.find((p) => p?.photoURL)?.photoURL ||
+          null;
         const profile = await getOrCreateUserProfile({
           uid: fbUser.uid,
           email: fbUser.email || '',
           displayName: fbUser.displayName || 'Chess Player',
-          photoURL: fbUser.photoURL,
+          photoURL: googleProviderPhoto,
         });
         setUserProfile(profile);
       } catch (err) {
@@ -125,57 +131,76 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setAuthError(err instanceof Error ? err.message : 'Firebase Google sign-in failed');
           setLoading(false);
         });
-      } else if (response.params?.code && discovery) {
-        setLoading(true);
-        exchangeCodeAsync(
-          {
-            clientId: activeClientId,
-            code: response.params.code,
-            redirectUri,
-            extraParams: request?.codeVerifier ? { code_verifier: request.codeVerifier } : undefined,
-          },
-          discovery
-        )
-          .then((tokenRes) => {
-            if (!tokenRes.idToken) {
-              throw new Error('Google code exchange succeeded without an ID token.');
-            }
-            const cred = GoogleAuthProvider.credential(tokenRes.idToken);
-            return signInWithCredential(auth, cred);
-          })
-          .catch((err) => {
-            setAuthError(err instanceof Error ? err.message : 'Google token exchange failed');
-            setLoading(false);
-          });
       } else {
         setAuthError(
-          'Google returned an authorization code without an ID token. Use Email Sign-In below.'
+          'Google sign-in completed without an ID token. Please retry or use Email Sign-In below.'
         );
       }
     } else if (response?.type === 'error') {
       const rawMsg = response.error?.message || 'Google sign-in failed';
       setAuthError(
-        `${rawMsg} — Verify EAS SHA-1 matches Firebase + Google Cloud Console, or use Email Sign-In below.`
+        `${rawMsg} — Add your EAS keystore SHA-1 to Firebase Project Settings or use Email Sign-In below.`
       );
     }
-  }, [response, discovery, activeClientId, redirectUri, request?.codeVerifier]);
+  }, [response]);
 
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);
-    if (Platform.OS === 'android' && !hasNativeAndroidClient) {
+    const ng = nativeGoogleRef.current;
+
+    // Preferred path in Android/iOS APK: Native Google Play Services Account Picker (zero Custom URI Error 400!)
+    if (ng?.GoogleSignin && !isExpoGo) {
+      setLoading(true);
+      try {
+        await ng.GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+        const res = await ng.GoogleSignin.signIn();
+        if (res?.type === 'cancelled') {
+          setLoading(false);
+          return;
+        }
+        let idToken = res?.data?.idToken || null;
+        if (!idToken) {
+          const tokens = await ng.GoogleSignin.getTokens().catch(() => null);
+          idToken = tokens?.idToken || null;
+        }
+        if (!idToken) {
+          throw new Error('Google Sign-In did not return an ID token. Verify webClientId & SHA-1 in Firebase Console.');
+        }
+        const cred = GoogleAuthProvider.credential(idToken);
+        const fbRes = await signInWithCredential(auth, cred);
+        // Ensure Gmail profile picture is synced onto Firebase profile if empty
+        const gPhoto = res?.data?.user?.photo;
+        if (gPhoto && !fbRes.user.photoURL) {
+          await updateProfile(fbRes.user, { photoURL: gPhoto }).catch(() => {});
+        }
+        return;
+      } catch (err: any) {
+        const msg = err?.message || 'Native Google Sign-In failed';
+        if (String(err?.code) === '10' || /DEVELOPER_ERROR/i.test(msg)) {
+          setAuthError(
+            'DEVELOPER_ERROR: Add your EAS Android SHA-1 certificate in Firebase Console -> Project Settings -> Android App, then rebuild APK.'
+          );
+        } else {
+          setAuthError(msg);
+        }
+        setLoading(false);
+        return;
+      }
+    }
+
+    if (Platform.OS === 'android' && isExpoGo) {
       setAuthError(
-        isExpoGo
-          ? 'Google Sign-In standalone Android APK me kaam karta hai (Expo Go custom scheme ko Google block karta hai). Testing ke liye neeche Email Sign-In ya Guest mode use karo!'
-          : 'Android OAuth Client ID missing. Email Sign-In use karo.'
+        'Expo Go me Google OAuth custom scheme restricted hota hai; standalone APK me Native Google Sign-In chalega. Testing ke liye Email ya Guest use karo!'
       );
       return;
     }
-    if (!request || !discovery) {
+
+    if (!request) {
       setAuthError('Google OAuth is still initializing. Wait a second or use Email Sign-In below.');
       return;
     }
     await promptAsync();
-  }, [hasNativeAndroidClient, isExpoGo, request, discovery, promptAsync]);
+  }, [isExpoGo, request, promptAsync]);
 
   const signInWithEmail = useCallback(
     async (email: string, password: string, username?: string, isSignUp = false) => {
@@ -234,6 +259,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     setAuthError(null);
+    const ng = nativeGoogleRef.current;
+    if (ng?.GoogleSignin) {
+      ng.GoogleSignin.signOut().catch(() => {});
+    }
     if (userProfile && !userProfile.uid.startsWith('guest_')) {
       await firebaseSignOut(auth);
     }
@@ -246,7 +275,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         userProfile,
         loading,
         authError,
-        redirectUri,
+        redirectUri: redirectUri || '',
         signInWithGoogle,
         signInWithEmail,
         signInAsGuest,

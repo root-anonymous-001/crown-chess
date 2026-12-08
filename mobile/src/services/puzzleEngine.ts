@@ -317,6 +317,49 @@ const CLEAN_CURATED: ChessPuzzle[] = [
     explanationHinglish:
       '8. Bxh7+!! Classic GM Greek Gift Sacrifice! Kxh7 ke baad Ng5+ aur Qh5 se crushing king hunt shuru hota hai.',
   },
+  {
+    title: '5-Move Philidor Smothered Dance',
+    theme: 'GM 5-Move Combination • Mate in 5',
+    rating: 2550,
+    fen: 'r5k1/6pp/8/6N1/8/B7/2Q5/6K1 w - - 0 1',
+    solutionLine: ['c2b3', 'g8h8', 'g5f7', 'h8g8', 'f7h6', 'g8h8', 'b3g8', 'a8g8', 'h6f7'],
+    hintText: 'Move 1: Queen ko a2-g8 diagonal par lao (Qb3+!) taaki Knight f7 -> h6 double check ke baad Qg8+!! Rxg8 Nf7# bane!',
+    explanationHinglish:
+      '1. Qb3+ Kh8 2. Nf7+ Kg8 3. Nh6++ Kh8 4. Qg8+!! Rxg8 5. Nf7# — 5-move Grandmaster Smothered Mate symphony!',
+  },
+  {
+    title: '6-Move Torre-Lasker Windmill',
+    theme: 'GM 6-Move Windmill • Mate in 6',
+    rating: 2650,
+    fen: '7k/pppp1pRp/6P1/8/1B6/2B5/8/6K1 w - - 0 1',
+    solutionLine: ['g7f7', 'h8g8', 'f7g7', 'g8h8', 'g7d7', 'h8g8', 'd7g7', 'g8h8', 'g7c7', 'h8g8', 'c7c8'],
+    hintText: 'Rook ko c3 Bishop ki discovered-check line se hata-hata kar 7th rank saaf karo (Rxf7+, Rg7+, Rxd7+, Rg7+, Rxc7+, Rc8#)!',
+    explanationHinglish:
+      '6-Move Windmill Masterpiece! Rook har discovered check ke saath Black pawns safaya karta hai aur c8 par mate seal kar deta hai.',
+  },
+  {
+    title: '7-Move Windmill + Interpose Finish',
+    theme: 'GM 7-Move Calculation • Mate in 7',
+    rating: 2720,
+    fen: '7k/1pp2pRp/6P1/b3B3/8/B7/8/6K1 w - - 0 1',
+    solutionLine: ['g7f7', 'h8g8', 'f7g7', 'g8h8', 'g7c7', 'h8g8', 'c7g7', 'g8h8', 'g7b7', 'h8g8', 'b7b8', 'a5d8', 'b8d8'],
+    hintText: 'f7 -> c7 -> b7 Windmill chalao, fir Rb8+ pe jab Bishop d8 block kare tab Rxd8# finish karo!',
+    explanationHinglish:
+      '7-Move Pure GM Precision! Windmill sweep ke baad Rb8+ Bd8 Rxd8# — opponent ka block bhi unhe bacha nahi paya.',
+  },
+  {
+    title: '8-Move Ultimate Windmill Marathon',
+    theme: 'GM 8-Move Sweep • Mate in 8',
+    rating: 2800,
+    fen: '7k/pppp1pRp/6P1/8/1B6/2B5/8/6K1 w - - 0 1',
+    solutionLine: [
+      'g7f7', 'h8g8', 'f7g7', 'g8h8', 'g7d7', 'h8g8', 'd7g7', 'g8h8',
+      'g7c7', 'h8g8', 'c7g7', 'g8h8', 'g7b7', 'h8g8', 'b7b8',
+    ],
+    hintText: 'Poore 8 moves ka Windmill calculation: f7, d7, c7 aur b7 sabhi 7th-rank pawns clear karke Rb8# finish karo!',
+    explanationHinglish:
+      '1. Rxf7+ Kg8 2. Rg7+ Kh8 3. Rxd7+ Kg8 4. Rg7+ Kh8 5. Rxc7+ Kg8 6. Rg7+ Kh8 7. Rxb7+ Kg8 8. Rb8# — Championship-grade 8-move Windmill!',
+  },
 ]
   .map((seed, idx) => {
     const verified = verifySeed(seed);
@@ -343,8 +386,57 @@ export function getOfflinePuzzle(puzzleNumber: number): ChessPuzzle {
     const chess = new Chess();
     chess.clear();
 
-    // Modes: 0 = Forced Mate-in-2 Deflection/Sacrifice (GM tier!), 1 = Arabian/Back-Rank Mate-in-1, 2 = Royal Fork / Skewer
-    const mode = (num + attempt) % 3;
+    // Modes: 0 = Forced Mate-in-2 Deflection/Sacrifice, 1 = Mate-in-1, 2 = Royal Fork, 3 = Forced 5-7 Move Windmill Sweep!
+    const mode = (num + attempt) % 4;
+
+    if (mode === 3) {
+      // Procedural 5-to-7 Move Windmill Checkmate (verified every ply in chess.js!)
+      const isSevenMove = (num + attempt) % 2 === 1;
+      const wChess = new Chess();
+      wChess.clear();
+      wChess.put({ type: 'k', color: 'w' }, 'g1');
+      wChess.put({ type: 'b', color: 'w' }, 'c3');
+      wChess.put({ type: 'b', color: 'w' }, 'b4');
+      wChess.put({ type: 'p', color: 'w' }, 'g6');
+      wChess.put({ type: 'r', color: 'w' }, 'g7');
+      wChess.put({ type: 'k', color: 'b' }, 'h8');
+      wChess.put({ type: 'p', color: 'b' }, 'h7');
+      wChess.put({ type: 'p', color: 'b' }, 'f7');
+      wChess.put({ type: 'p', color: 'b' }, 'c7');
+      wChess.put({ type: 'p', color: 'b' }, 'b7');
+      if (isSevenMove) wChess.put({ type: 'p', color: 'b' }, 'd7');
+      const startFen = wChess.fen();
+      const seqSan = isSevenMove
+        ? ['Rxf7+', 'Kg8', 'Rg7+', 'Kh8', 'Rxd7+', 'Kg8', 'Rg7+', 'Kh8', 'Rxc7+', 'Kg8', 'Rc8#']
+        : ['Rxf7+', 'Kg8', 'Rg7+', 'Kh8', 'Rxc7+', 'Kg8', 'Rg7+', 'Kh8', 'Rxb7+', 'Kg8', 'Rb8#'];
+      const ucis: string[] = [];
+      let valid = true;
+      for (const s of seqSan) {
+        const mv = wChess.move(s);
+        if (!mv) {
+          valid = false;
+          break;
+        }
+        ucis.push(`${mv.from}${mv.to}`);
+      }
+      if (valid && wChess.isCheckmate()) {
+        const moveCnt = Math.ceil(ucis.length / 2);
+        return {
+          number: num,
+          title: `GM ${moveCnt}-Move Windmill #${num}`,
+          theme: `Mate in ${moveCnt} (${2400 + ((num * 37) % 450)} Elo)`,
+          rating: Math.min(2850, 2400 + ((num * 37) % 450)),
+          fen: startFen,
+          playerColor: 'w',
+          solutionLine: ucis,
+          solutionUci: ucis[0],
+          solutionSan: seqSan.join(' → '),
+          hintText: `Discovered-check Windmill ke saath ${moveCnt} moves me mate: g7 Rook se 7th rank sweep karo!`,
+          explanationHinglish: `${seqSan.join(' → ')} — Forced ${moveCnt}-move GM Windmill combination!`,
+        };
+      }
+      continue;
+    }
 
     if (mode === 0) {
       // GM Mate-in-2 Back-Rank Deflection / Sacrifice builder:
@@ -426,38 +518,48 @@ export function getOfflinePuzzle(puzzleNumber: number): ChessPuzzle {
     const wkRank = 1 + Math.floor(rng() * 2);
     const wkSq = `${files[wkFile]}${wkRank}`;
 
-    chess.put({ type: 'k', color: 'b' }, bkSq as any);
-    chess.put({ type: 'k', color: 'w' }, wkSq as any);
+    const putSafe = (piece: { type: any; color: 'w' | 'b' }, sq: string) => {
+      if (sq === wkSq || sq === bkSq) return;
+      chess.put(piece, sq as any);
+    };
 
     if (mode === 1) {
-      if (bkFile > 0) chess.put({ type: 'p', color: 'b' }, `${files[bkFile - 1]}7` as any);
-      chess.put({ type: 'p', color: 'b' }, `${files[bkFile]}7` as any);
-      if (bkFile < 7) chess.put({ type: 'p', color: 'b' }, `${files[bkFile + 1]}7` as any);
+      if (bkFile > 0) putSafe({ type: 'p', color: 'b' }, `${files[bkFile - 1]}7`);
+      putSafe({ type: 'p', color: 'b' }, `${files[bkFile]}7`);
+      if (bkFile < 7) putSafe({ type: 'p', color: 'b' }, `${files[bkFile + 1]}7`);
 
       const attFile = (bkFile + 2 + Math.floor(rng() * 4)) % 8;
       const attRank = 1 + Math.floor(rng() * 3);
-      const attSq = `${files[attFile]}${attRank}`;
-      if (attSq !== wkSq) {
-        chess.put({ type: rng() > 0.45 ? 'q' : 'r', color: 'w' }, attSq as any);
-      }
-      chess.put({ type: 'n', color: 'b' }, `${files[(bkFile + 4) % 8]}5` as any);
+      putSafe({ type: rng() > 0.45 ? 'q' : 'r', color: 'w' }, `${files[attFile]}${attRank}`);
+      putSafe({ type: 'n', color: 'b' }, `${files[(bkFile + 4) % 8]}5`);
     } else {
       const targetFile = (bkFile + 2) % 8;
       const targetRank = bkRank === 8 ? 8 : 7;
       const targetSq = `${files[targetFile]}${targetRank}`;
-      if (targetSq !== bkSq) {
-        chess.put({ type: rng() > 0.5 ? 'q' : 'r', color: 'b' }, targetSq as any);
-      }
+      putSafe({ type: rng() > 0.5 ? 'q' : 'r', color: 'b' }, targetSq);
       const nFile = Math.max(0, Math.min(7, Math.round((bkFile + targetFile) / 2)));
       const nRank = Math.max(2, targetRank - 3);
       const nSq = `${files[nFile]}${nRank}`;
-      if (nSq !== wkSq && nSq !== bkSq && nSq !== targetSq) {
-        chess.put({ type: 'n', color: 'w' }, nSq as any);
+      if (nSq !== targetSq) {
+        putSafe({ type: 'n', color: 'w' }, nSq);
       }
-      chess.put({ type: 'r', color: 'w' }, `${files[wkFile]}2` as any);
+      const wrSq = `${files[(wkFile + 1) % 8]}2`;
+      if (wrSq !== targetSq && wrSq !== nSq) {
+        putSafe({ type: 'r', color: 'w' }, wrSq);
+      }
     }
 
-    if (chess.inCheck() || chess.isGameOver()) continue;
+    // Place kings last so nothing can overwrite them
+    chess.put({ type: 'k', color: 'b' }, bkSq as any);
+    chess.put({ type: 'k', color: 'w' }, wkSq as any);
+
+    let invalidStart = false;
+    try {
+      if (chess.inCheck() || chess.isGameOver()) invalidStart = true;
+    } catch {
+      invalidStart = true;
+    }
+    if (invalidStart) continue;
     const legal = chess.moves({ verbose: true });
     if (legal.length < 3) continue;
 

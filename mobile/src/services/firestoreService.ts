@@ -65,10 +65,13 @@ export async function getOrCreateUserProfile({
       const snap = await getDoc(ref);
       if (snap.exists()) {
         const data = snap.data() as UserProfile;
+        const knownGooglePhoto = photoURL || data.googlePhotoURL || null;
+        const resolvedPhoto = data.customAvatarChosen ? data.photoURL || null : knownGooglePhoto || data.photoURL || null;
         const normalized: UserProfile = {
           ...data,
           email: email || data.email || '',
-          photoURL: photoURL || data.photoURL || null,
+          googlePhotoURL: knownGooglePhoto,
+          photoURL: resolvedPhoto,
           username:
             data.username && data.username !== 'Chess Player'
               ? data.username
@@ -77,11 +80,21 @@ export async function getOrCreateUserProfile({
           demotionHistory: Array.isArray(data.demotionHistory) ? data.demotionHistory : [],
         };
         if (
-          (photoURL && photoURL !== data.photoURL) ||
+          resolvedPhoto !== data.photoURL ||
+          knownGooglePhoto !== data.googlePhotoURL ||
           (email && email !== data.email) ||
           normalized.username !== data.username
         ) {
-          setDoc(ref, { email: normalized.email, photoURL: normalized.photoURL, username: normalized.username }, { merge: true }).catch(() => {});
+          setDoc(
+            ref,
+            {
+              email: normalized.email,
+              photoURL: normalized.photoURL,
+              googlePhotoURL: normalized.googlePhotoURL,
+              username: normalized.username,
+            },
+            { merge: true }
+          ).catch(() => {});
         }
         await AsyncStorage.setItem(`${LOCAL_PROFILE_KEY}${uid}`, JSON.stringify(normalized));
         return normalized;
@@ -105,6 +118,8 @@ export async function getOrCreateUserProfile({
     username: displayName || email.split('@')[0] || 'DesiGrandmaster',
     email,
     photoURL,
+    googlePhotoURL: photoURL,
+    customAvatarChosen: false,
     bio: 'Grinding Elo & spotting Brilliant moves!',
     country: '🇮🇳 India',
     avatarEmoji: '♟️',
@@ -598,7 +613,14 @@ export async function respondToNotification(
 
 export async function updateUserProfileDetails(
   profile: UserProfile,
-  patch: { username?: string; bio?: string; country?: string; avatarEmoji?: string }
+  patch: {
+    username?: string;
+    bio?: string;
+    country?: string;
+    avatarEmoji?: string;
+    photoURL?: string | null;
+    customAvatarChosen?: boolean;
+  }
 ): Promise<UserProfile> {
   const cleanName = (patch.username ?? profile.username).trim() || profile.username;
   const updated: UserProfile = {
@@ -607,6 +629,9 @@ export async function updateUserProfileDetails(
     bio: patch.bio !== undefined ? patch.bio.trim() : profile.bio,
     country: patch.country !== undefined ? patch.country : profile.country,
     avatarEmoji: patch.avatarEmoji !== undefined ? patch.avatarEmoji : profile.avatarEmoji,
+    photoURL: patch.photoURL !== undefined ? patch.photoURL : profile.photoURL,
+    customAvatarChosen:
+      patch.customAvatarChosen !== undefined ? patch.customAvatarChosen : profile.customAvatarChosen,
   };
   await AsyncStorage.setItem(`${LOCAL_PROFILE_KEY}${profile.uid}`, JSON.stringify(updated));
   if (!profile.uid.startsWith('guest_')) {

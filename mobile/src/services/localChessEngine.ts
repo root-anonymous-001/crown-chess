@@ -620,15 +620,39 @@ function analyzeSinglePly(
   let bestMove: Move | null = mateCandidate || null;
   let bestScore = mateCandidate ? (turn === 'w' ? 10000 : -10000) : turn === 'w' ? -Infinity : Infinity;
   if (!mateCandidate) {
-    const candidates = legal.slice(0, 16);
-    for (const candidate of candidates) {
+    // Stage 1: Trap-proof 1-ply noisy scan across top 18 ordered moves
+    const scoredCandidates: { move: Move; trapScore: number }[] = [];
+    for (const candidate of legal.slice(0, 18)) {
       chess.move(candidate);
-      // Trap-proof evaluation: always checks immediate opponent recaptures/checks (zero premature timeout cutoffs!)
-      const val = evaluateAfterNoisyReplies(chess, Date.now() + 8);
+      const trapScore = evaluateAfterNoisyReplies(chess, Date.now() + 6);
       chess.undo();
-      if ((turn === 'w' && val > bestScore) || (turn === 'b' && val < bestScore)) {
-        bestScore = val;
-        bestMove = candidate;
+      scoredCandidates.push({ move: candidate, trapScore });
+    }
+    scoredCandidates.sort((a, b) => (turn === 'w' ? b.trapScore - a.trapScore : a.trapScore - b.trapScore));
+
+    // Stage 2: Deep 2-ply AlphaBeta + Quiescence verification on top 6 contenders (Chess.com-level tactic depth)
+    const searchDeadline = Date.now() + 34;
+    for (const entry of scoredCandidates.slice(0, 6)) {
+      chess.move(entry.move);
+      const deepVal = alphaBeta(
+        chess,
+        1,
+        -Infinity,
+        Infinity,
+        chess.turn() === 'w',
+        searchDeadline,
+        true,
+        12
+      );
+      chess.undo();
+      // Combine deep search with trapScore guard so horizon cutoffs can NEVER allow free captures
+      const safeVal =
+        turn === 'w'
+          ? Math.min(deepVal, entry.trapScore + 120)
+          : Math.max(deepVal, entry.trapScore - 120);
+      if ((turn === 'w' && safeVal > bestScore) || (turn === 'b' && safeVal < bestScore)) {
+        bestScore = safeVal;
+        bestMove = entry.move;
       }
     }
   }

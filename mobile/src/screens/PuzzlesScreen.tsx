@@ -41,6 +41,7 @@ export function PuzzlesScreen() {
   const [status, setStatus] = useState<'solving' | 'opponent_reply' | 'wrong' | 'solved'>('solving');
   const [wrongSan, setWrongSan] = useState<string | null>(null);
   const [showHint, setShowHint] = useState(false);
+  const [hintBlink, setHintBlink] = useState<{ square: string; triggerId: number } | null>(null);
   const [usedSolution, setUsedSolution] = useState(false);
   const [solutionSolvedIds, setSolutionSolvedIds] = useState<number[]>([]);
   const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(null);
@@ -70,6 +71,7 @@ export function PuzzlesScreen() {
     setStatus('solving');
     setWrongSan(null);
     setShowHint(false);
+    setHintBlink(null);
     setUsedSolution(false);
     setLastMove(null);
     setJumpInput(String(puzzle.number));
@@ -200,10 +202,6 @@ export function PuzzlesScreen() {
   };
 
   const expectedCurrentUci = puzzle.solutionLine[stepIndex] || puzzle.solutionUci;
-  const hintSquare = useMemo(() => {
-    if (!showHint || expectedCurrentUci.length < 4) return [];
-    return [expectedCurrentUci.slice(0, 2)];
-  }, [showHint, expectedCurrentUci]);
 
   const handleStepSolution = () => {
     if (status === 'solved' || status === 'opponent_reply') return;
@@ -326,7 +324,8 @@ export function PuzzlesScreen() {
             playerColor={puzzle.playerColor}
             lastMove={lastMove}
             bestMoveArrow={null}
-            highlightSquares={hintSquare}
+            highlightSquares={[]}
+            blinkHint={hintBlink}
             classificationBadge={
               status === 'solved' && lastMove
                 ? { square: lastMove.to, classification: 'Brilliant' }
@@ -393,7 +392,12 @@ export function PuzzlesScreen() {
         {/* Controls (Next Strictly Locked Until Solved!) */}
         <View style={styles.controlsRow}>
           <Pressable
-            onPress={() => setShowHint(true)}
+            onPress={() => {
+              setShowHint(true);
+              if (expectedCurrentUci.length >= 2) {
+                setHintBlink({ square: expectedCurrentUci.slice(0, 2), triggerId: Date.now() });
+              }
+            }}
             style={[styles.ctrlBtn, { backgroundColor: palette.card, borderColor: '#F5C451' }]}
           >
             <Ionicons name="bulb-outline" size={17} color="#F5C451" />
@@ -533,6 +537,8 @@ const styles = StyleSheet.create({
     padding: 14,
     borderRadius: 16,
     borderWidth: 1.5,
+    minHeight: 82,
+    justifyContent: 'center',
   },
   controlsRow: { flexDirection: 'row', gap: 8 },
   ctrlBtn: {

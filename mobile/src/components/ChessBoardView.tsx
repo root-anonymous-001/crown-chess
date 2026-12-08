@@ -31,6 +31,7 @@ interface ChessBoardViewProps {
   lastMove?: { from: string; to: string } | null;
   bestMoveArrow?: { from: string; to: string } | null;
   highlightSquares?: string[];
+  blinkHint?: { square: string; triggerId: number } | null;
   classificationBadge?: { square: string; classification: MoveClassification } | null;
   hitEffect?: BoardHitEffect | null;
   onMove?: (from: string, to: string, promotion?: 'q' | 'r' | 'b' | 'n') => void;
@@ -48,6 +49,80 @@ function squareCenter(square: string, sqSize: number, flipped: boolean) {
     x: col * sqSize + sqSize / 2,
     y: row * sqSize + sqSize / 2,
   };
+}
+
+function HintBlinkOverlay({
+  blinkHint,
+  sqSize,
+  flipped,
+}: {
+  blinkHint: { square: string; triggerId: number } | null | undefined;
+  sqSize: number;
+  flipped: boolean;
+}) {
+  const opacity = useSharedValue(0);
+  const scale = useSharedValue(0.88);
+
+  useEffect(() => {
+    if (!blinkHint) return;
+    opacity.value = 0;
+    scale.value = 0.88;
+    opacity.value = withSequence(
+      withTiming(1, { duration: 140 }),
+      withTiming(0.1, { duration: 140 }),
+      withTiming(1, { duration: 140 }),
+      withTiming(0.1, { duration: 140 }),
+      withTiming(1, { duration: 140 }),
+      withTiming(0, { duration: 280 })
+    );
+    scale.value = withSequence(
+      withTiming(1.06, { duration: 200 }),
+      withTiming(0.94, { duration: 200 }),
+      withTiming(1.05, { duration: 200 }),
+      withTiming(1, { duration: 300 })
+    );
+  }, [blinkHint?.triggerId, blinkHint?.square, opacity, scale]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ scale: scale.value }],
+  }));
+
+  if (!blinkHint) return null;
+  const { x, y } = squareCenter(blinkHint.square, sqSize, flipped);
+  const ringSize = sqSize * 0.94;
+
+  return (
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { zIndex: 28 }]}>
+      <Animated.View
+        style={[
+          {
+            position: 'absolute',
+            left: x - ringSize / 2,
+            top: y - ringSize / 2,
+            width: ringSize,
+            height: ringSize,
+            borderRadius: ringSize * 0.28,
+            borderWidth: 3.5,
+            borderColor: '#F5C451',
+            backgroundColor: 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+          },
+          animStyle,
+        ]}
+      >
+        <View
+          style={{
+            width: sqSize * 0.24,
+            height: sqSize * 0.24,
+            borderRadius: sqSize * 0.12,
+            backgroundColor: '#F5C451',
+          }}
+        />
+      </Animated.View>
+    </View>
+  );
 }
 
 function HitBurstOverlay({
@@ -258,6 +333,7 @@ export const ChessBoardView = React.memo(function ChessBoardView({
   lastMove = null,
   bestMoveArrow = null,
   highlightSquares = [],
+  blinkHint = null,
   classificationBadge = null,
   hitEffect = null,
   onMove,
@@ -595,6 +671,7 @@ export const ChessBoardView = React.memo(function ChessBoardView({
 
           {/* Hit / Capture / Brilliant Particle Effects */}
           <HitBurstOverlay effect={hitEffect} sqSize={sqSize} flipped={flipped} />
+          <HintBlinkOverlay blinkHint={blinkHint} sqSize={sqSize} flipped={flipped} />
 
           {/* Instant In-Board Checkmate / Stalemate Banner */}
           {(isCheckmateState || isStalemateState) && (

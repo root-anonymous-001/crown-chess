@@ -14,6 +14,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { fetchLast30Matches } from '../services/firestoreService';
 import { MatchRecord } from '../types/chess';
+import { AdBannerSlot } from '../components/AdBannerSlot';
 
 export function RecentMatchesScreen() {
   const navigation = useNavigation<any>();
@@ -53,6 +54,11 @@ export function RecentMatchesScreen() {
         data={matches}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
+        ListHeaderComponent={
+          <View style={{ marginBottom: 6 }}>
+            <AdBannerSlot placement="matches_top" />
+          </View>
+        }
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />}
         ListEmptyComponent={
           <View style={[styles.empty, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}>

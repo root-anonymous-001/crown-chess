@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
+  Image,
   KeyboardAvoidingView,
   Modal,
   PermissionsAndroid,
@@ -1409,161 +1410,171 @@ export function MatchScreen() {
         </Pressable>
       </View>
 
-      {isPlacementTest && (
-        <View style={[styles.testBanner, { backgroundColor: 'rgba(245, 158, 11, 0.14)', borderColor: '#F59E0B' }]}>
-          <Ionicons name="shield-checkmark" size={16} color="#F59E0B" />
-          <Text style={{ color: '#F59E0B', fontSize: 11.5, fontWeight: '800', flex: 1 }}>
-            Skill Verification: Win, draw, or hold strong accuracy to lock {pendingTest?.claimedLabel} ({botElo} Elo).
-          </Text>
-        </View>
-      )}
+      <View style={{ flex: 1, position: 'relative' }}>
+        {/* Floating Zero-Layout-Shift Overlay Banners (Placement / Voice / Offline / Johny Coach) */}
+        <View pointerEvents="box-none" style={styles.floatingBannerStack}>
+          {isPlacementTest && (
+            <View style={[styles.testBanner, { backgroundColor: 'rgba(18, 25, 22, 0.94)', borderColor: '#F59E0B' }]}>
+              <Ionicons name="shield-checkmark" size={16} color="#F59E0B" />
+              <Text style={{ color: '#F59E0B', fontSize: 11.5, fontWeight: '800', flex: 1 }}>
+                Skill Verification: Win, draw, or hold strong accuracy to lock {pendingTest?.claimedLabel} ({botElo} Elo).
+              </Text>
+            </View>
+          )}
 
-      {voiceActive && (
-        <View style={[styles.voiceBar, { backgroundColor: palette.card, borderColor: palette.primary }]}>
-          <Ionicons name="radio" size={16} color={palette.primary} />
-          <Text style={{ color: palette.text, fontSize: 12, fontWeight: '700', flex: 1 }}>
-            Voice Chat ({voiceStatus})
-          </Text>
-          <Pressable onPress={() => setVoiceMuted((m) => !m)} style={{ paddingHorizontal: 10 }}>
-            <Text style={{ color: palette.accent, fontWeight: '800', fontSize: 12 }}>
-              {voiceMuted ? 'Unmute' : 'Mute'}
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              setVoiceActive(false);
-              setVoiceStatus('idle');
-              if (onlineMatchId) {
-                getMatchSocket(serverUrlOverride).emit('voice:end', {
-                  matchId: onlineMatchId,
-                  byUid: userProfile?.uid,
-                });
-              } else if (firestoreMatchId) {
-                updateFirestoreOnlineVoice(firestoreMatchId, {
-                  voiceRequest: null,
-                  voiceEndedAt: Date.now(),
-                }).catch(() => {});
-              }
-            }}
-          >
-            <Text style={{ color: palette.danger, fontWeight: '800', fontSize: 12 }}>End</Text>
-          </Pressable>
-        </View>
-      )}
-
-      {!searchingOnline && (selfOfflineSec >= 5 || oppOfflineSec >= 10) && !gameOverState && (
-        <View
-          style={[
-            styles.testBanner,
-            {
-              backgroundColor: 'rgba(239, 68, 68, 0.16)',
-              borderColor: '#EF4444',
-            },
-          ]}
-        >
-          <Ionicons name="wifi-outline" size={16} color="#EF4444" />
-          <Text style={{ color: '#EF4444', fontSize: 11.5, fontWeight: '800', flex: 1 }}>
-            {selfOfflineSec >= 5
-              ? `Connection lost! Auto-${movesSan.length < 2 ? 'Abort' : 'Resign'} in ${Math.max(0, 45 - selfOfflineSec)}s`
-              : `Opponent offline! Auto-${movesSan.length < 2 ? 'Abort' : 'Win'} in ${Math.max(0, 45 - oppOfflineSec)}s`}
-          </Text>
-        </View>
-      )}
-
-      {isTrainerMode && johnyFeedback && !searchingOnline && !gameOverState && (
-        <View
-          style={[
-            styles.testBanner,
-            {
-              backgroundColor:
-                johnyFeedback.tone === 'danger'
-                  ? 'rgba(239, 68, 68, 0.16)'
-                  : johnyFeedback.tone === 'warning'
-                  ? 'rgba(245, 158, 11, 0.16)'
-                  : 'rgba(34, 197, 94, 0.14)',
-              borderColor:
-                johnyFeedback.tone === 'danger'
-                  ? '#EF4444'
-                  : johnyFeedback.tone === 'warning'
-                  ? '#F59E0B'
-                  : '#22C55E',
-              flexDirection: 'column',
-              alignItems: 'stretch',
-              gap: 6,
-            },
-          ]}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Ionicons
-              name="school"
-              size={16}
-              color={
-                johnyFeedback.tone === 'danger'
-                  ? '#EF4444'
-                  : johnyFeedback.tone === 'warning'
-                  ? '#F59E0B'
-                  : '#22C55E'
-              }
-            />
-            <Text
-              style={{
-                color: palette.text,
-                fontSize: 12,
-                fontWeight: '900',
-                flex: 1,
-              }}
-            >
-              {johnyFeedback.title}
-            </Text>
-          </View>
-          <Text style={{ color: palette.textMuted, fontSize: 12, lineHeight: 17 }}>
-            {johnyFeedback.message}
-          </Text>
-          {trainerPaused && (
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
-              <Pressable
-                onPress={() => {
-                  const c = chessRef.current;
-                  c.undo();
-                  setFen(c.fen());
-                  const hist = c.history();
-                  setMovesSan(hist);
-                  const verbose = c.history({ verbose: true });
-                  const last = verbose[verbose.length - 1];
-                  setLastMove(last ? { from: last.from, to: last.to } : null);
-                  setTrainerPaused(false);
-                  setJohnyFeedback(null);
-                }}
-                style={{
-                  flex: 1,
-                  backgroundColor: '#22C55E',
-                  borderRadius: 9,
-                  paddingVertical: 7,
-                  alignItems: 'center',
-                }}
-              >
-                <Text style={{ color: '#052E16', fontWeight: '900', fontSize: 12 }}>
-                  ↩️ Undo & Rethink
+          {voiceActive && (
+            <View style={[styles.voiceBar, { backgroundColor: palette.card, borderColor: palette.primary }]}>
+              <Ionicons name="radio" size={16} color={palette.primary} />
+              <Text style={{ color: palette.text, fontSize: 12, fontWeight: '700', flex: 1 }}>
+                Voice Chat ({voiceStatus})
+              </Text>
+              <Pressable onPress={() => setVoiceMuted((m) => !m)} style={{ paddingHorizontal: 10 }}>
+                <Text style={{ color: palette.accent, fontWeight: '800', fontSize: 12 }}>
+                  {voiceMuted ? 'Unmute' : 'Mute'}
                 </Text>
               </Pressable>
               <Pressable
-                onPress={() => setTrainerPaused(false)}
-                style={{
-                  paddingHorizontal: 14,
-                  backgroundColor: palette.bgElevated,
-                  borderRadius: 9,
-                  paddingVertical: 7,
-                  borderWidth: 1,
-                  borderColor: palette.cardBorder,
-                  alignItems: 'center',
+                onPress={() => {
+                  setVoiceActive(false);
+                  setVoiceStatus('idle');
+                  if (onlineMatchId) {
+                    getMatchSocket(serverUrlOverride).emit('voice:end', {
+                      matchId: onlineMatchId,
+                      byUid: userProfile?.uid,
+                    });
+                  } else if (firestoreMatchId) {
+                    updateFirestoreOnlineVoice(firestoreMatchId, {
+                      voiceRequest: null,
+                      voiceEndedAt: Date.now(),
+                    }).catch(() => {});
+                  }
                 }}
               >
-                <Text style={{ color: palette.text, fontWeight: '800', fontSize: 12 }}>Continue</Text>
+                <Text style={{ color: palette.danger, fontWeight: '800', fontSize: 12 }}>End</Text>
               </Pressable>
             </View>
           )}
+
+          {!searchingOnline && (selfOfflineSec >= 5 || oppOfflineSec >= 10) && !gameOverState && (
+            <View
+              style={[
+                styles.testBanner,
+                {
+                  backgroundColor: 'rgba(38, 14, 18, 0.95)',
+                  borderColor: '#EF4444',
+                },
+              ]}
+            >
+              <Ionicons name="wifi-outline" size={16} color="#EF4444" />
+              <Text style={{ color: '#EF4444', fontSize: 11.5, fontWeight: '800', flex: 1 }}>
+                {selfOfflineSec >= 5
+                  ? `Connection lost! Auto-${movesSan.length < 2 ? 'Abort' : 'Resign'} in ${Math.max(0, 45 - selfOfflineSec)}s`
+                  : `Opponent offline! Auto-${movesSan.length < 2 ? 'Abort' : 'Win'} in ${Math.max(0, 45 - oppOfflineSec)}s`}
+              </Text>
+            </View>
+          )}
+
+          {isTrainerMode && johnyFeedback && !searchingOnline && !gameOverState && (
+            <View
+              style={[
+                styles.testBanner,
+                {
+                  backgroundColor: palette.card,
+                  borderColor:
+                    johnyFeedback.tone === 'danger'
+                      ? '#EF4444'
+                      : johnyFeedback.tone === 'warning'
+                      ? '#F59E0B'
+                      : '#22C55E',
+                  flexDirection: 'column',
+                  alignItems: 'stretch',
+                  gap: 6,
+                },
+              ]}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Ionicons
+                  name="school"
+                  size={16}
+                  color={
+                    johnyFeedback.tone === 'danger'
+                      ? '#EF4444'
+                      : johnyFeedback.tone === 'warning'
+                      ? '#F59E0B'
+                      : '#22C55E'
+                  }
+                />
+                <Text
+                  style={{
+                    color: palette.text,
+                    fontSize: 12,
+                    fontWeight: '900',
+                    flex: 1,
+                  }}
+                >
+                  {johnyFeedback.title}
+                </Text>
+                {!trainerPaused && (
+                  <Pressable onPress={() => setJohnyFeedback(null)} hitSlop={8}>
+                    <Ionicons name="close" size={16} color={palette.textMuted} />
+                  </Pressable>
+                )}
+              </View>
+              <Text style={{ color: palette.textMuted, fontSize: 12, lineHeight: 17 }}>
+                {johnyFeedback.message}
+              </Text>
+              {trainerPaused && (
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
+                  <Pressable
+                    onPress={() => {
+                      const c = chessRef.current;
+                      c.undo();
+                      if (moveTimesRef.current.length > 0) moveTimesRef.current.pop();
+                      if (allPlyTimesRef.current.length > 0) allPlyTimesRef.current.pop();
+                      lastTurnAtRef.current = Date.now();
+                      setFen(c.fen());
+                      const hist = c.history();
+                      setMovesSan(hist);
+                      const verbose = c.history({ verbose: true });
+                      const last = verbose[verbose.length - 1];
+                      setLastMove(last ? { from: last.from, to: last.to } : null);
+                      setTrainerPaused(false);
+                      setJohnyFeedback(null);
+                    }}
+                    style={{
+                      flex: 1,
+                      backgroundColor: '#22C55E',
+                      borderRadius: 9,
+                      paddingVertical: 7,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ color: '#052E16', fontWeight: '900', fontSize: 12 }}>
+                      ↩️ Undo & Rethink
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      setTrainerPaused(false);
+                      setJohnyFeedback(null);
+                    }}
+                    style={{
+                      paddingHorizontal: 14,
+                      backgroundColor: palette.bgElevated,
+                      borderRadius: 9,
+                      paddingVertical: 7,
+                      borderWidth: 1,
+                      borderColor: palette.cardBorder,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ color: palette.text, fontWeight: '800', fontSize: 12 }}>Continue</Text>
+                  </Pressable>
+                </View>
+              )}
+            </View>
+          )}
         </View>
-      )}
 
       {/* Searching Overlay */}
       {searchingOnline ? (
@@ -1614,7 +1625,7 @@ export function MatchScreen() {
               <Text style={[styles.playerName, { color: palette.text }]} numberOfLines={1}>
                 {opponentName}
               </Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 2, marginTop: 1 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 2, marginTop: 1, minHeight: 18 }}>
                 <Text style={{ color: palette.textMuted, fontSize: 11, marginRight: 4 }}>{opponentElo} Elo</Text>
                 {topCapturedList.map((pt, idx) => (
                   <ChessPieceSvg key={`tc_${idx}`} type={pt} color={topCapturedPieceColor} size={14} styleId={pieceStyle} />
@@ -1650,16 +1661,26 @@ export function MatchScreen() {
             />
           </View>
 
-          {/* Bottom Player Card (with Captured Pieces & Advantage) */}
+          {/* Bottom Player Card (with Google Photo / Avatar, Captured Pieces & Advantage) */}
           <View style={[styles.playerRow, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}>
-            <View style={styles.avatar}>
-              <Ionicons name="person" size={18} color={palette.accent} />
+            <View style={[styles.avatar, { overflow: 'hidden' }]}>
+              {userProfile?.photoURL ? (
+                <Image
+                  source={{ uri: userProfile.photoURL }}
+                  style={{ width: 34, height: 34, borderRadius: 17 }}
+                  resizeMode="cover"
+                />
+              ) : userProfile?.avatarEmoji ? (
+                <Text style={{ fontSize: 17 }}>{userProfile.avatarEmoji}</Text>
+              ) : (
+                <Ionicons name="person" size={18} color={palette.accent} />
+              )}
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.playerName, { color: palette.text }]} numberOfLines={1}>
                 {userProfile?.username || 'You'}
               </Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 2, marginTop: 1 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 2, marginTop: 1, minHeight: 18 }}>
                 <Text style={{ color: palette.textMuted, fontSize: 11, marginRight: 4 }}>{userProfile?.elo || 400} Elo</Text>
                 {bottomCapturedList.map((pt, idx) => (
                   <ChessPieceSvg key={`bc_${idx}`} type={pt} color={bottomCapturedPieceColor} size={14} styleId={pieceStyle} />
@@ -1679,7 +1700,7 @@ export function MatchScreen() {
           </View>
 
           {/* Interactive Move Ribbon + Back/Forward Live Review */}
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, width: '100%' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, width: '100%', minHeight: 38 }}>
             <Pressable
               onPress={() => {
                 if (movesSan.length === 0) return;
@@ -1831,6 +1852,7 @@ export function MatchScreen() {
           </View>
         </View>
       )}
+      </View>
 
       {/* Hidden WebRTC Audio Bridge */}
       <WebRtcVoiceBridge
@@ -2233,8 +2255,6 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 15, fontWeight: '800' },
   headerSub: { fontSize: 11.5 },
   testBanner: {
-    marginHorizontal: 12,
-    marginBottom: 4,
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderRadius: 10,
@@ -2242,6 +2262,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  floatingBannerStack: {
+    position: 'absolute',
+    top: 4,
+    left: 12,
+    right: 12,
+    zIndex: 45,
+    gap: 6,
   },
   voiceBtn: {
     flexDirection: 'row',
@@ -2253,8 +2286,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   voiceBar: {
-    marginHorizontal: 12,
-    marginBottom: 6,
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 10,
@@ -2262,6 +2293,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    elevation: 6,
   },
   searchWrap: {
     flex: 1,

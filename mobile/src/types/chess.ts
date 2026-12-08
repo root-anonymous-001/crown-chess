@@ -67,6 +67,8 @@ export interface UserProfile {
   username: string;
   email: string;
   photoURL: string | null;
+  googlePhotoURL?: string | null;
+  customAvatarChosen?: boolean;
   bio?: string;
   country?: string;
   avatarEmoji?: string;

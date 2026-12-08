@@ -1,20 +1,57 @@
-import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo } from 'react';
+import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 
 /**
- * Expo Go-safe AdMob Adapter.
- * In Expo Go, renders clean sponsored banner/interstitial previews without native crashes.
- * In a custom EAS production build, swap the render body with `BannerAd` / `InterstitialAd`
- * from `react-native-google-mobile-ads`.
+ * Production AdMob Config:
+ * - Reads real unit IDs from EXPO_PUBLIC_ADMOB_* env vars when you configure AdMob for Play Store / App Store.
+ * - Uses official Google AdMob Test Unit IDs in dev/preview so testing is 100% policy-safe.
+ * - Uses fixed height (`54px`) so Banner ads NEVER cause any UI layout shift!
  */
+export const ADMOB_CONFIG = {
+  androidAppId: process.env.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID || 'ca-app-pub-3940256099942544~3347511713',
+  bannerUnitId: Platform.select({
+    android: process.env.EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID || 'ca-app-pub-3940256099942544/6300978111',
+    ios: process.env.EXPO_PUBLIC_ADMOB_IOS_BANNER_ID || 'ca-app-pub-3940256099942544/2934735716',
+    default: 'ca-app-pub-3940256099942544/6300978111',
+  })!,
+  interstitialUnitId: Platform.select({
+    android: process.env.EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL_ID || 'ca-app-pub-3940256099942544/1033173712',
+    ios: process.env.EXPO_PUBLIC_ADMOB_IOS_INTERSTITIAL_ID || 'ca-app-pub-3940256099942544/4411468910',
+    default: 'ca-app-pub-3940256099942544/1033173712',
+  })!,
+};
+
+function getNativeAdsModule(): any {
+  try {
+    // Active automatically when `react-native-google-mobile-ads` is linked in EAS production build
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    return require('react-native-google-mobile-ads');
+  } catch {
+    return null;
+  }
+}
+
 export function AdBannerSlot({ placement = 'home' }: { placement?: string }) {
   const { palette } = useTheme();
+  const nativeAds = useMemo(() => getNativeAdsModule(), []);
+
+  if (nativeAds?.BannerAd && nativeAds?.BannerAdSize) {
+    const NativeBannerAd = nativeAds.BannerAd;
+    const size = nativeAds.BannerAdSize.ANCHORED_ADAPTIVE_BANNER || nativeAds.BannerAdSize.BANNER;
+    return (
+      <View style={styles.fixedBannerShell}>
+        <NativeBannerAd unitId={ADMOB_CONFIG.bannerUnitId} size={size} />
+      </View>
+    );
+  }
+
   return (
     <View
       style={[
         styles.banner,
+        styles.fixedBannerShell,
         {
           backgroundColor: palette.card,
           borderColor: palette.cardBorder,
@@ -26,10 +63,10 @@ export function AdBannerSlot({ placement = 'home' }: { placement?: string }) {
       </View>
       <View style={styles.textCol}>
         <Text style={[styles.title, { color: palette.text }]} numberOfLines={1}>
-          CrownChess Free Forever — Partner Ad Slot
+          CrownChess Free Forever • Partner Slot
         </Text>
         <Text style={[styles.sub, { color: palette.textMuted }]} numberOfLines={1}>
-          Placement: {placement} • AdMob ready for Play Store / App Store build
+          Placement: {placement} • AdMob ID ready (Zero gameplay overlap)
         </Text>
       </View>
       <Ionicons name="sparkles-outline" size={18} color={palette.primary} />
@@ -62,7 +99,7 @@ export function InterstitialAdModal({
           <Ionicons name="trophy" size={44} color="#F59E0B" style={{ marginVertical: 10 }} />
           <Text style={[styles.modalTitle, { color: palette.text }]}>{headline}</Text>
           <Text style={[styles.modalSub, { color: palette.textMuted }]}>
-            All CrownChess features—Bot (200–3000 Elo), AI Analysis, and Voice Chat—stay 100% free via ads.
+            All CrownChess features—Bot (200–3000 Elo), Stockfish Deep Analysis, and Live Voice Chat—stay 100% free via non-intrusive ads.
           </Text>
           <Pressable
             onPress={onClose}
@@ -77,11 +114,15 @@ export function InterstitialAdModal({
 }
 
 const styles = StyleSheet.create({
+  fixedBannerShell: {
+    height: 54,
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
   banner: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 12,
-    paddingVertical: 9,
     borderRadius: 12,
     borderWidth: 1,
     gap: 10,

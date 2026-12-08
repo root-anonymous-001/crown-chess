@@ -27,7 +27,11 @@ function pct(part: number, total: number): string {
   return `${((part / total) * 100).toFixed(1)}%`;
 }
 
-const AVATAR_EMOJIS = ['♟️', '👑', '♞', '⚡', '🔥', '🦁'];
+const AVATAR_EMOJIS = [
+  '♟️', '👑', '♞', '⚡', '🔥', '🦁', '🐉', '🦅', '⚔️', '🛡️',
+  '💎', '🏆', '🎯', '🧠', '🐺', '🦊', '🔱', '🚀', '🎭', '👾',
+  '🌟', '🗿',
+];
 const COUNTRY_OPTIONS = ['🇮🇳 India', '🇺🇸 USA', '🇬🇧 UK', '🇳🇴 Norway', '🌍 Global'];
 
 export function AccountScreen() {
@@ -52,6 +56,9 @@ export function AccountScreen() {
   const [editBio, setEditBio] = useState(userProfile?.bio || '');
   const [editCountry, setEditCountry] = useState(userProfile?.country || '🇮🇳 India');
   const [editAvatar, setEditAvatar] = useState(userProfile?.avatarEmoji || '♟️');
+  const [editUseGooglePhoto, setEditUseGooglePhoto] = useState(
+    Boolean(userProfile?.photoURL && !userProfile?.customAvatarChosen)
+  );
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [allStatsOpen, setAllStatsOpen] = useState(false);
@@ -104,17 +111,21 @@ export function AccountScreen() {
     setEditBio(userProfile?.bio || '');
     setEditCountry(userProfile?.country || '🇮🇳 India');
     setEditAvatar(userProfile?.avatarEmoji || '♟️');
+    setEditUseGooglePhoto(Boolean(userProfile?.photoURL));
     setEditModalOpen(true);
   };
 
   const handleSaveProfile = async () => {
     if (!userProfile) return;
     setSavingProfile(true);
+    const gmailPhoto = userProfile.googlePhotoURL || userProfile.photoURL || null;
     const updated = await updateUserProfileDetails(userProfile, {
       username: editUsername,
       bio: editBio,
       country: editCountry,
       avatarEmoji: editAvatar,
+      photoURL: editUseGooglePhoto ? gmailPhoto : null,
+      customAvatarChosen: !editUseGooglePhoto,
     });
     refreshProfile(updated);
     setSavingProfile(false);
@@ -481,24 +492,60 @@ export function AccountScreen() {
               </Pressable>
             </View>
 
-            <Text style={[styles.subHead, { color: palette.textMuted }]}>Avatar Badge</Text>
-            <View style={styles.chipWrap}>
-              {AVATAR_EMOJIS.map((em) => (
-                <Pressable
-                  key={em}
-                  onPress={() => setEditAvatar(em)}
-                  style={[
-                    styles.avatarPick,
-                    {
-                      backgroundColor: editAvatar === em ? `${palette.primary}30` : palette.card,
-                      borderColor: editAvatar === em ? palette.primary : palette.cardBorder,
-                    },
-                  ]}
-                >
-                  <Text style={{ fontSize: 22 }}>{em}</Text>
-                </Pressable>
-              ))}
-            </View>
+            <Text style={[styles.subHead, { color: palette.textMuted }]}>
+              Choose Avatar (22 Options{userProfile?.googlePhotoURL || userProfile?.photoURL ? ' + Google Pic' : ''})
+            </Text>
+            {(userProfile?.googlePhotoURL || userProfile?.photoURL) && (
+              <Pressable
+                onPress={() => setEditUseGooglePhoto(true)}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                  borderRadius: 12,
+                  borderWidth: 1.5,
+                  marginBottom: 8,
+                  backgroundColor: editUseGooglePhoto ? `${palette.primary}28` : palette.card,
+                  borderColor: editUseGooglePhoto ? palette.primary : palette.cardBorder,
+                }}
+              >
+                <Image
+                  source={{ uri: (userProfile?.googlePhotoURL || userProfile?.photoURL)! }}
+                  style={{ width: 28, height: 28, borderRadius: 14 }}
+                />
+                <Text style={{ color: palette.text, fontWeight: '800', fontSize: 12.5, flex: 1 }}>
+                  Use Google Email Photo
+                </Text>
+                {editUseGooglePhoto && <Ionicons name="checkmark-circle" size={18} color={palette.primary} />}
+              </Pressable>
+            )}
+            <ScrollView style={{ maxHeight: 162 }} showsVerticalScrollIndicator={false}>
+              <View style={styles.chipWrap}>
+                {AVATAR_EMOJIS.map((em) => {
+                  const active = !editUseGooglePhoto && editAvatar === em;
+                  return (
+                    <Pressable
+                      key={em}
+                      onPress={() => {
+                        setEditUseGooglePhoto(false);
+                        setEditAvatar(em);
+                      }}
+                      style={[
+                        styles.avatarPick,
+                        {
+                          backgroundColor: active ? `${palette.primary}30` : palette.card,
+                          borderColor: active ? palette.primary : palette.cardBorder,
+                        },
+                      ]}
+                    >
+                      <Text style={{ fontSize: 22 }}>{em}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
 
             <Text style={[styles.subHead, { color: palette.textMuted }]}>Username</Text>
             <TextInput

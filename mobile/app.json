@@ -4,6 +4,7 @@
     "slug": "crownchess",
     "scheme": [
       "crownchess",
+      "com.crownchess.app",
       "com.googleusercontent.apps.642544329423-5qdrvc8r8ufiphrom4kjllhjhd79k705"
     ],
     "version": "1.0.0",
@@ -40,7 +41,8 @@
     },
     "plugins": [
       "expo-web-browser",
-      "expo-audio"
+      "expo-audio",
+      "@react-native-google-signin/google-signin"
     ],
     "extra": {
       "eas": {

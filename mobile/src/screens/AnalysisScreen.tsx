@@ -107,41 +107,87 @@ export function AnalysisScreen() {
   }, [initialCached]);
 
   useEffect(() => {
-    if (!initialCached.needsLocalRefine || !match?.movesSan?.length) return;
+    if (!match?.movesSan?.length) return;
     let cancelled = false;
-    setScanProgress(`Refining 0/${match.movesSan.length}...`);
-    analyzeMatchLocallyAsync(match.movesSan, match.playerColor || 'w', (done, total) => {
-      if (!cancelled) {
-        setScanProgress(done < total ? `Scanning ${done}/${total}...` : null);
-      }
-    })
-      .then((res) => {
-        if (cancelled) return;
-        setScanProgress(null);
-        setMoves(res.moves);
-        setWhiteAcc(res.whiteAccuracy);
-        setBlackAcc(res.blackAccuracy);
-        setEngineSource('gm-engine');
-        setPlyIndex((prev) => (prev < 0 && res.moves.length > 0 ? 0 : prev));
-        if (userProfile) {
-          updateMatchAnalysisInStore(userProfile.uid, match.id, {
-            whiteAccuracy: res.whiteAccuracy,
-            blackAccuracy: res.blackAccuracy,
-            classificationCounts: res.counts,
-            analyzedMoves: res.moves,
-          }).catch(() => {});
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
+
+    const runAutoUpgrade = async () => {
+      if (initialCached.needsLocalRefine) {
+        setScanProgress(`Refining 0/${match.movesSan.length}...`);
+        try {
+          const res = await analyzeMatchLocallyAsync(match.movesSan, match.playerColor || 'w', (done, total) => {
+            if (!cancelled) {
+              setScanProgress(done < total ? `Scanning ${done}/${total}...` : null);
+            }
+          });
+          if (cancelled) return;
           setScanProgress(null);
-          setEngineSource('instant-scan');
+          setMoves(res.moves);
+          setWhiteAcc(res.whiteAccuracy);
+          setBlackAcc(res.blackAccuracy);
+          setEngineSource('gm-engine');
+          setPlyIndex((prev) => (prev < 0 && res.moves.length > 0 ? 0 : prev));
+          if (userProfile) {
+            updateMatchAnalysisInStore(userProfile.uid, match.id, {
+              whiteAccuracy: res.whiteAccuracy,
+              blackAccuracy: res.blackAccuracy,
+              classificationCounts: res.counts,
+              analyzedMoves: res.moves,
+            }).catch(() => {});
+          }
+        } catch {
+          if (!cancelled) {
+            setScanProgress(null);
+            setEngineSource('instant-scan');
+          }
         }
-      });
+      }
+
+      // Silently upgrade to live Stockfish 16 NNUE / Cloud GM Depth-15 when online (like Chess.com Game Review!)
+      const alreadyStockfish =
+        initialCached.engineSource === 'stockfish+gemini' ||
+        initialCached.moves.some(
+          (m) => m.explanation?.source?.includes('gemini') || m.explanation?.source?.includes('cloud-gm')
+        );
+      if (!alreadyStockfish && !cancelled) {
+        try {
+          const sfRes = await analyzeFullMatch(
+            match.movesSan,
+            serverUrlOverride,
+            match.playerColor || 'w',
+            match.opponentName || 'Opponent',
+            true
+          );
+          if (!cancelled && sfRes.engineSource !== 'on-device') {
+            setMoves(sfRes.moves);
+            setWhiteAcc(sfRes.whiteAccuracy);
+            setBlackAcc(sfRes.blackAccuracy);
+            setEngineSource(sfRes.engineSource);
+            if (userProfile) {
+              const pColor = match.playerColor || 'w';
+              const cMap: ClassificationCounts = {
+                Brilliant: 0, Great: 0, Best: 0, Book: 0,
+                Good: 0, Inaccuracy: 0, Mistake: 0, Blunder: 0,
+              };
+              for (const mv of sfRes.moves) {
+                if (mv.turn === pColor) cMap[mv.classification] = (cMap[mv.classification] || 0) + 1;
+              }
+              updateMatchAnalysisInStore(userProfile.uid, match.id, {
+                whiteAccuracy: sfRes.whiteAccuracy,
+                blackAccuracy: sfRes.blackAccuracy,
+                classificationCounts: cMap,
+                analyzedMoves: sfRes.moves,
+              }).catch(() => {});
+            }
+          }
+        } catch {}
+      }
+    };
+
+    runAutoUpgrade();
     return () => {
       cancelled = true;
     };
-  }, [initialCached.needsLocalRefine, match?.id]);
+  }, [initialCached.needsLocalRefine, initialCached.engineSource, match?.id]);
 
   const [coachQuestion, setCoachQuestion] = useState('');
   const [coachReply, setCoachReply] = useState<string | null>(null);
