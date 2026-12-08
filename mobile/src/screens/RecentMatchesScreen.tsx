@@ -12,7 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { fetchLast30Matches } from '../services/firestoreService';
+import { fetchLast30Matches, getCachedMatchesFromMemory } from '../services/firestoreService';
 import { MatchRecord } from '../types/chess';
 import { AdBannerSlot } from '../components/AdBannerSlot';
 
@@ -20,24 +20,30 @@ export function RecentMatchesScreen() {
   const navigation = useNavigation<any>();
   const { userProfile } = useAuth();
   const { palette } = useTheme();
-  const [matches, setMatches] = useState<MatchRecord[]>([]);
+  const [matches, setMatches] = useState<MatchRecord[]>(() =>
+    userProfile ? getCachedMatchesFromMemory(userProfile.uid) : []
+  );
   const [refreshing, setRefreshing] = useState(false);
 
-  const loadMatches = useCallback(async () => {
+  const loadMatches = useCallback(async (force = false) => {
     if (!userProfile) return;
-    const rows = await fetchLast30Matches(userProfile.uid);
+    const mem = getCachedMatchesFromMemory(userProfile.uid);
+    if (mem.length > 0 && !force) {
+      setMatches(mem);
+    }
+    const rows = await fetchLast30Matches(userProfile.uid, force);
     setMatches(rows);
   }, [userProfile]);
 
   useFocusEffect(
     useCallback(() => {
-      loadMatches();
+      loadMatches(false);
     }, [loadMatches])
   );
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadMatches();
+    await loadMatches(true);
     setRefreshing(false);
   };
 

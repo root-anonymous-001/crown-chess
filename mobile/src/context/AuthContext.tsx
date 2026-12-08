@@ -14,7 +14,7 @@ import {
 } from 'firebase/auth';
 import { auth, GOOGLE_ANDROID_CLIENT_ID, GOOGLE_WEB_CLIENT_ID } from '../config/firebase';
 import { UserProfile } from '../types/chess';
-import { completeOnboarding, getOrCreateUserProfile } from '../services/firestoreService';
+import { completeOnboarding, fetchLast30Matches, getOrCreateUserProfile } from '../services/firestoreService';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -112,6 +112,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           photoURL: googleProviderPhoto,
         });
         setUserProfile(profile);
+        fetchLast30Matches(profile.uid).catch(() => {});
       } catch (err) {
         setAuthError(err instanceof Error ? err.message : 'Failed to load profile');
       } finally {

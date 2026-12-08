@@ -499,6 +499,7 @@ export function HomeScreen() {
       </ScrollView>
 
       {/* Player Search Modal */}
+      {searchModalOpen && (
       <PlayerSearchModal
         visible={searchModalOpen}
         onClose={() => setSearchModalOpen(false)}
@@ -511,11 +512,13 @@ export function HomeScreen() {
           })
         }
       />
+      )}
 
       {/* Full Article Reader Modal */}
+      {Boolean(activeArticle) && (
       <Modal
         visible={Boolean(activeArticle)}
-        animationType="slide"
+        animationType="fade"
         onRequestClose={() => setActiveArticle(null)}
       >
         <SafeAreaView style={[styles.container, { backgroundColor: palette.bg }]}>
@@ -563,6 +566,7 @@ export function HomeScreen() {
           )}
         </SafeAreaView>
       </Modal>
+      )}
     </SafeAreaView>
   );
 }

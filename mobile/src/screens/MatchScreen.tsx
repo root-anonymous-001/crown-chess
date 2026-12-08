@@ -370,53 +370,18 @@ export function MatchScreen() {
       if (!isAbort) {
         void (async () => {
           try {
-            // Compute per-move Chess.com stats (Brilliant/Great/Best/Inacc/Mistake/Blunder) asynchronously!
-            const localAna = sanHistory.length > 0 ? await analyzeMatchLocallyAsync(sanHistory, myColor) : null;
-            const counts: ClassificationCounts = {
-              Brilliant: 0,
-              Great: 0,
-              Best: 0,
-              Book: 0,
-              Good: 0,
-              Inaccuracy: 0,
-              Mistake: 0,
-              Blunder: 0,
-            };
-            if (localAna) {
-              for (const mv of localAna.moves) {
-                if (mv.turn === myColor) {
-                  counts[mv.classification] = (counts[mv.classification] || 0) + 1;
-                }
-              }
-            }
-            const whiteAcc = localAna?.whiteAccuracy || 0;
-            const blackAcc = localAna?.blackAccuracy || 0;
-            const playerAcc = myColor === 'w' ? whiteAcc : blackAcc;
+            let activeProfile = userProfile;
+            let placementResult: PlacementTestRecord | undefined;
+            let persistedMatch: MatchRecord = optimisticMatch;
 
-            setGameOverState((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    savedMatch: prev.savedMatch
-                      ? {
-                          ...prev.savedMatch,
-                          whiteAccuracy: whiteAcc,
-                          blackAccuracy: blackAcc,
-                          classificationCounts: counts,
-                          analyzedMoves: localAna?.moves || [],
-                        }
-                      : undefined,
-                  }
-                : prev
-            );
-
-            if (userProfile) {
-              let activeProfile = userProfile;
-              let placementResult: PlacementTestRecord | undefined;
-              if (isPlacementTest && userProfile.pendingPlacementTest) {
-                const testOutcome = await completePlacementTest(userProfile, {
+            // 1. Save match IMMEDIATELY so Match History & Stats NEVER drop if user exits right away!
+            if (activeProfile) {
+              if (isPlacementTest && activeProfile.pendingPlacementTest) {
+                const initAcc =
+                  (myColor === 'w' ? instantAnalysis?.whiteAccuracy : instantAnalysis?.blackAccuracy) || 48;
+                const testOutcome = await completePlacementTest(activeProfile, {
                   result,
-                  accuracy: playerAcc || 48,
+                  accuracy: initAcc,
                   movesSan: sanHistory,
                   reason,
                 });
@@ -431,55 +396,82 @@ export function MatchScreen() {
                 isLocal1v1,
                 isPlacementTest,
                 isRated: params.isRated !== false,
-                botElo: isBotActive ? botElo : undefined,
+                ...(isBotActive ? { botElo } : {}),
                 playerColor: myColor,
                 opponentUid: opponentUid || 'opponent',
                 opponentName,
                 opponentElo,
                 result,
                 reason,
-                whiteAccuracy: whiteAcc,
-                blackAccuracy: blackAcc,
+                whiteAccuracy: instantAnalysis?.whiteAccuracy || 0,
+                blackAccuracy: instantAnalysis?.blackAccuracy || 0,
                 movesSan: sanHistory,
                 moveTimesMs: recordedTimes,
                 allPlyTimesMs: allPlyTimes,
-                classificationCounts: counts,
-                analyzedMoves: localAna?.moves || [],
-                brilliantMovesCount: counts.Brilliant,
-                brilliantMoments: (localAna?.moves || [])
-                  .filter((m) => m.turn === myColor && m.classification === 'Brilliant')
-                  .map((m) => ({
-                    san: m.san,
-                    fenBefore: m.fenBefore,
-                    fenAfter: m.fenAfter,
-                    from: m.from,
-                    to: m.to,
-                    opponentName,
-                    headline: m.explanation.headline,
-                  })),
+                classificationCounts: instantAnalysis?.counts,
+                analyzedMoves: instantAnalysis?.moves || [],
+                brilliantMovesCount: instantAnalysis?.counts.Brilliant || 0,
               });
-              refreshProfile(saved.updatedProfile);
-              await updateMatchAnalysisInStore(activeProfile.uid, saved.savedMatch.id, {
-                classificationCounts: counts,
+              activeProfile = saved.updatedProfile;
+              persistedMatch = {
+                ...saved.savedMatch,
+                isLocal1v1,
                 moveTimesMs: recordedTimes,
                 allPlyTimesMs: allPlyTimes,
-              }).catch(() => {});
+              };
+              refreshProfile(saved.updatedProfile);
               setGameOverState((prev) =>
                 prev
                   ? {
                       ...prev,
-                      savedMatch: {
-                        ...saved.savedMatch,
-                        isLocal1v1,
-                        classificationCounts: counts,
-                        moveTimesMs: recordedTimes,
-                        allPlyTimesMs: allPlyTimes,
-                      },
+                      savedMatch: persistedMatch,
                       demotionTriggered: saved.demotionTriggered,
                       placementResult,
                     }
                   : prev
               );
+            }
+
+            // 2. Refine full Chess.com You-vs-Opponent stats smoothly in background without blocking!
+            const localAna = sanHistory.length > 0 ? await analyzeMatchLocallyAsync(sanHistory, myColor) : null;
+            if (localAna) {
+              const counts: ClassificationCounts = {
+                Brilliant: 0, Great: 0, Best: 0, Book: 0,
+                Good: 0, Inaccuracy: 0, Mistake: 0, Blunder: 0,
+              };
+              for (const mv of localAna.moves) {
+                if (mv.turn === myColor) {
+                  counts[mv.classification] = (counts[mv.classification] || 0) + 1;
+                }
+              }
+              const whiteAcc = localAna.whiteAccuracy || 0;
+              const blackAcc = localAna.blackAccuracy || 0;
+              const refinedMatch: MatchRecord = {
+                ...persistedMatch,
+                whiteAccuracy: whiteAcc,
+                blackAccuracy: blackAcc,
+                classificationCounts: counts,
+                analyzedMoves: localAna.moves,
+                brilliantMovesCount: counts.Brilliant,
+                moveTimesMs: recordedTimes,
+                allPlyTimesMs: allPlyTimes,
+              };
+
+              setGameOverState((prev) =>
+                prev ? { ...prev, savedMatch: refinedMatch } : prev
+              );
+
+              if (activeProfile) {
+                await updateMatchAnalysisInStore(activeProfile.uid, persistedMatch.id, {
+                  whiteAccuracy: whiteAcc,
+                  blackAccuracy: blackAcc,
+                  classificationCounts: counts,
+                  analyzedMoves: localAna.moves,
+                  brilliantMovesCount: counts.Brilliant,
+                  moveTimesMs: recordedTimes,
+                  allPlyTimesMs: allPlyTimes,
+                }).catch(() => {});
+              }
             }
           } catch {}
         })();
@@ -985,15 +977,19 @@ export function MatchScreen() {
   useEffect(() => {
     if (searchingOnline || gameEndedRef.current) return;
     if (isLocal1v1 && params.timeControl === '99+0') return;
+    let lastTickMs = Date.now();
     const interval = setInterval(() => {
       if (gameEndedRef.current) {
         clearInterval(interval);
         return;
       }
+      const now = Date.now();
+      const dt = Math.max(0, Math.min(2000, now - lastTickMs));
+      lastTickMs = now;
       const turn = chessRef.current.turn();
       if (turn === 'w') {
         const prevSec = Math.ceil(whiteTimeRef.current / 1000);
-        const nextW = Math.max(0, whiteTimeRef.current - 250);
+        const nextW = Math.max(0, whiteTimeRef.current - dt);
         whiteTimeRef.current = nextW;
         const nextSec = Math.ceil(nextW / 1000);
         if (nextSec !== prevSec || nextW <= 10000) setWhiteTimeMs(nextW);
@@ -1006,7 +1002,7 @@ export function MatchScreen() {
         }
       } else {
         const prevSec = Math.ceil(blackTimeRef.current / 1000);
-        const nextB = Math.max(0, blackTimeRef.current - 250);
+        const nextB = Math.max(0, blackTimeRef.current - dt);
         blackTimeRef.current = nextB;
         const nextSec = Math.ceil(nextB / 1000);
         if (nextSec !== prevSec || nextB <= 10000) setBlackTimeMs(nextB);
@@ -1018,7 +1014,7 @@ export function MatchScreen() {
           finalizeRef.current(isLocal1v1 ? 'win' : myColor === 'b' ? 'loss' : 'win', 'Time Out');
         }
       }
-    }, 250);
+    }, 500);
     return () => clearInterval(interval);
   }, [searchingOnline, myColor, firestoreMatchId, isLocal1v1, params.timeControl]);
 

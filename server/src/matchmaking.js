@@ -25,20 +25,26 @@ function removeFromAllQueues(socketId) {
   }
 }
 
-function registerMatchmaking(io) {
+function registerMatchmaking(io, onRegisterPlayer) {
   io.on('connection', (socket) => {
-    socket.on('presence:register', ({ uid, username, elo, photoURL }) => {
+    socket.on('presence:register', ({ uid, username, elo, photoURL, email, skillLabel, country, avatarEmoji }) => {
       if (!uid) return;
       socket.data.uid = uid;
       socket.data.username = username || 'Player';
       socket.data.elo = Number(elo) || 400;
-      onlineUsers.set(uid, {
+      const entry = {
         socketId: socket.id,
         uid,
         username: socket.data.username,
         elo: socket.data.elo,
         photoURL: photoURL || null,
-      });
+        email: email || '',
+        skillLabel: skillLabel || 'Player',
+        country: country || '🇮🇳 India',
+        avatarEmoji: avatarEmoji || '♟️',
+      };
+      onlineUsers.set(uid, entry);
+      if (typeof onRegisterPlayer === 'function') onRegisterPlayer(entry);
       socket.join(`user:${uid}`);
     });
 

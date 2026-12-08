@@ -17,12 +17,14 @@ import Svg, { Line, Polyline } from 'react-native-svg';
 import { CLASSIFICATION_META } from '../config/constants';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { analyzeFullMatch, askCoach } from '../services/apiService';
+import { analyzeFullMatch, askCoach, checkServerHealth } from '../services/apiService';
 import { updateMatchAnalysisInStore } from '../services/firestoreService';
 import { analyzeMatchLocallyAsync, quickAnalyzeMatch } from '../services/localChessEngine';
 import { AnalyzedMove, ClassificationCounts, MatchRecord } from '../types/chess';
 import { ChessBoardView } from '../components/ChessBoardView';
 import { EvaluationBar } from '../components/EvaluationBar';
+
+const INITIAL_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQK2R w KQkq - 0 1';
 
 export function AnalysisScreen() {
   const navigation = useNavigation<any>();
@@ -111,14 +113,68 @@ export function AnalysisScreen() {
     let cancelled = false;
 
     const runAutoUpgrade = async () => {
-      if (initialCached.needsLocalRefine) {
+      const alreadyCloudOrStockfish =
+        initialCached.engineSource === 'stockfish+gemini' ||
+        initialCached.moves.some(
+          (m) => m.explanation?.source?.includes('gemini') || m.explanation?.source?.includes('cloud-gm')
+        );
+
+      // 1) Try Live Cloud Stockfish 16 NNUE Server FIRST (0% phone CPU lag, real Grandmaster lines!)
+      let serverUpgraded = alreadyCloudOrStockfish;
+      if (!alreadyCloudOrStockfish && !cancelled) {
+        setScanProgress('Syncing Stockfish 16 GM...');
+        try {
+          const health = await checkServerHealth(serverUrlOverride);
+          if (health.serverOnline && !cancelled) {
+            const sfRes = await analyzeFullMatch(
+              match.movesSan,
+              serverUrlOverride,
+              match.playerColor || 'w',
+              match.opponentName || 'Opponent',
+              false
+            );
+            if (!cancelled && sfRes.engineSource !== 'on-device' && sfRes.moves.length > 0) {
+              serverUpgraded = true;
+              setScanProgress(null);
+              setMoves(sfRes.moves);
+              setWhiteAcc(sfRes.whiteAccuracy);
+              setBlackAcc(sfRes.blackAccuracy);
+              setEngineSource(sfRes.engineSource);
+              if (userProfile) {
+                const pColor = match.playerColor || 'w';
+                const cMap: ClassificationCounts = {
+                  Brilliant: 0, Great: 0, Best: 0, Book: 0,
+                  Good: 0, Inaccuracy: 0, Mistake: 0, Blunder: 0,
+                };
+                for (const mv of sfRes.moves) {
+                  if (mv.turn === pColor) cMap[mv.classification] = (cMap[mv.classification] || 0) + 1;
+                }
+                updateMatchAnalysisInStore(userProfile.uid, match.id, {
+                  whiteAccuracy: sfRes.whiteAccuracy,
+                  blackAccuracy: sfRes.blackAccuracy,
+                  classificationCounts: cMap,
+                  analyzedMoves: sfRes.moves,
+                }).catch(() => {});
+              }
+            }
+          }
+        } catch {}
+      }
+
+      // 2) Only run on-device deep refinement if offline / server wasn't reachable AND cache wasn't refined yet
+      if (!cancelled && !serverUpgraded && initialCached.needsLocalRefine) {
         setScanProgress(`Refining 0/${match.movesSan.length}...`);
         try {
-          const res = await analyzeMatchLocallyAsync(match.movesSan, match.playerColor || 'w', (done, total) => {
-            if (!cancelled) {
-              setScanProgress(done < total ? `Scanning ${done}/${total}...` : null);
-            }
-          });
+          const res = await analyzeMatchLocallyAsync(
+            match.movesSan,
+            match.playerColor || 'w',
+            (done, total) => {
+              if (!cancelled) {
+                setScanProgress(done < total ? `Scanning ${done}/${total}...` : null);
+              }
+            },
+            () => cancelled
+          );
           if (cancelled) return;
           setScanProgress(null);
           setMoves(res.moves);
@@ -140,46 +196,8 @@ export function AnalysisScreen() {
             setEngineSource('instant-scan');
           }
         }
-      }
-
-      // Silently upgrade to live Stockfish 16 NNUE / Cloud GM Depth-15 when online (like Chess.com Game Review!)
-      const alreadyStockfish =
-        initialCached.engineSource === 'stockfish+gemini' ||
-        initialCached.moves.some(
-          (m) => m.explanation?.source?.includes('gemini') || m.explanation?.source?.includes('cloud-gm')
-        );
-      if (!alreadyStockfish && !cancelled) {
-        try {
-          const sfRes = await analyzeFullMatch(
-            match.movesSan,
-            serverUrlOverride,
-            match.playerColor || 'w',
-            match.opponentName || 'Opponent',
-            true
-          );
-          if (!cancelled && sfRes.engineSource !== 'on-device') {
-            setMoves(sfRes.moves);
-            setWhiteAcc(sfRes.whiteAccuracy);
-            setBlackAcc(sfRes.blackAccuracy);
-            setEngineSource(sfRes.engineSource);
-            if (userProfile) {
-              const pColor = match.playerColor || 'w';
-              const cMap: ClassificationCounts = {
-                Brilliant: 0, Great: 0, Best: 0, Book: 0,
-                Good: 0, Inaccuracy: 0, Mistake: 0, Blunder: 0,
-              };
-              for (const mv of sfRes.moves) {
-                if (mv.turn === pColor) cMap[mv.classification] = (cMap[mv.classification] || 0) + 1;
-              }
-              updateMatchAnalysisInStore(userProfile.uid, match.id, {
-                whiteAccuracy: sfRes.whiteAccuracy,
-                blackAccuracy: sfRes.blackAccuracy,
-                classificationCounts: cMap,
-                analyzedMoves: sfRes.moves,
-              }).catch(() => {});
-            }
-          }
-        } catch {}
+      } else if (!cancelled) {
+        setScanProgress(null);
       }
     };
 
@@ -212,9 +230,22 @@ export function AnalysisScreen() {
   }, [autoPlaying, moves.length]);
 
   const currentMove = plyIndex >= 0 && plyIndex < moves.length ? moves[plyIndex] : null;
-  const currentFen = currentMove ? currentMove.fenAfter : new Chess().fen();
+  const currentFen = currentMove ? currentMove.fenAfter : INITIAL_FEN;
   const evalCp = currentMove ? currentMove.evalCp : 0;
   const mateIn = currentMove ? currentMove.mateIn : null;
+
+  const qualityCounts = useMemo(() => {
+    const pColor = match?.playerColor || 'w';
+    const cMap: ClassificationCounts = {
+      Brilliant: 0, Great: 0, Best: 0, Book: 0, Good: 0, Inaccuracy: 0, Mistake: 0, Blunder: 0,
+    };
+    for (const mv of moves) {
+      if (mv.turn === pColor) {
+        cMap[mv.classification] = (cMap[mv.classification] || 0) + 1;
+      }
+    }
+    return cMap;
+  }, [moves, match?.playerColor]);
 
   const bestArrow = useMemo(() => {
     if (!currentMove?.bestUci || currentMove.bestUci.length < 4) return null;
@@ -388,24 +419,7 @@ export function AnalysisScreen() {
         </View>
 
         {/* Per-Match Move Quality Strip (Player Perspective) */}
-        {moves.length > 0 && (() => {
-          const pColor = match?.playerColor || 'w';
-          const cMap: ClassificationCounts = {
-            Brilliant: 0,
-            Great: 0,
-            Best: 0,
-            Book: 0,
-            Good: 0,
-            Inaccuracy: 0,
-            Mistake: 0,
-            Blunder: 0,
-          };
-          for (const mv of moves) {
-            if (mv.turn === pColor) {
-              cMap[mv.classification] = (cMap[mv.classification] || 0) + 1;
-            }
-          }
-          return (
+        {moves.length > 0 && (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
               {(
                 [
@@ -434,12 +448,11 @@ export function AnalysisScreen() {
                   }}
                 >
                   <Text style={{ color: item.c, fontSize: 10.5, fontWeight: '900' }}>{item.k}</Text>
-                  <Text style={{ color: palette.text, fontSize: 11.5, fontWeight: '900' }}>{cMap[item.k]}</Text>
+                  <Text style={{ color: palette.text, fontSize: 11.5, fontWeight: '900' }}>{qualityCounts[item.k]}</Text>
                 </View>
               ))}
             </ScrollView>
-          );
-        })()}
+        )}
 
         {/* Board + Eval Bar */}
         <View style={styles.boardRow}>

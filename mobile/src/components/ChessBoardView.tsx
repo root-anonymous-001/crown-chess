@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Chess, Square } from 'chess.js';
 import Svg, { Defs, Line, Marker, Polygon } from 'react-native-svg';
@@ -324,6 +324,140 @@ function InBoardOutcomeBanner({ isCheckmate }: { isCheckmate: boolean }) {
   );
 }
 
+interface BoardSquareCellProps {
+  square: string;
+  sqSize: number;
+  bg: string;
+  isArticleHi: boolean;
+  is3DMode: boolean;
+  pieceType: 'p' | 'n' | 'b' | 'r' | 'q' | 'k' | null;
+  pieceColor: 'w' | 'b' | null;
+  pieceStyle: any;
+  visualRow: number;
+  rankLabel: string | null;
+  fileLabel: string | null;
+  coordLight: string;
+  coordDark: string;
+  isLight: boolean;
+  isLegalTarget: boolean;
+  isCaptureTarget: boolean;
+  isCheckmateKing: boolean;
+  badgeColor: string | null;
+  badgeSymbol: string | null;
+  onPressSquare: (sq: string) => void;
+}
+
+const BoardSquareCell = React.memo(function BoardSquareCell({
+  square,
+  sqSize,
+  bg,
+  isArticleHi,
+  is3DMode,
+  pieceType,
+  pieceColor,
+  pieceStyle,
+  visualRow,
+  rankLabel,
+  fileLabel,
+  coordLight,
+  coordDark,
+  isLight,
+  isLegalTarget,
+  isCaptureTarget,
+  isCheckmateKing,
+  badgeColor,
+  badgeSymbol,
+  onPressSquare,
+}: BoardSquareCellProps) {
+  return (
+    <Pressable
+      onPress={() => onPressSquare(square)}
+      style={{
+        width: sqSize,
+        height: sqSize,
+        backgroundColor: bg,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: isArticleHi ? 3 : is3DMode ? 0.45 : 0,
+        borderColor: isArticleHi ? '#F5C451' : is3DMode ? 'rgba(0,0,0,0.12)' : 'transparent',
+      }}
+    >
+      {rankLabel && (
+        <Text style={[styles.coordRank, { color: isLight ? coordLight : coordDark }]}>
+          {rankLabel}
+        </Text>
+      )}
+      {fileLabel && (
+        <Text style={[styles.coordFile, { color: isLight ? coordLight : coordDark }]}>
+          {fileLabel}
+        </Text>
+      )}
+
+      {pieceType && pieceColor && (
+        <View style={{ zIndex: 10 + visualRow }}>
+          {isCheckmateKing ? (
+            <CheckmatedKingPiece is3DMode={is3DMode}>
+              <ChessPieceSvg
+                type={pieceType}
+                color={pieceColor}
+                size={sqSize * 0.94}
+                styleId={pieceStyle}
+                is3D={is3DMode}
+              />
+            </CheckmatedKingPiece>
+          ) : (
+            <View style={{ transform: is3DMode ? [{ rotateX: '-16deg' }] : [{ scale: 1 }] }}>
+              <ChessPieceSvg
+                type={pieceType}
+                color={pieceColor}
+                size={sqSize * 0.94}
+                styleId={pieceStyle}
+                is3D={is3DMode}
+              />
+            </View>
+          )}
+        </View>
+      )}
+
+      {isLegalTarget && !isCaptureTarget && (
+        <View
+          style={{
+            position: 'absolute',
+            width: sqSize * 0.28,
+            height: sqSize * 0.28,
+            borderRadius: sqSize * 0.14,
+            backgroundColor: 'rgba(15, 23, 42, 0.30)',
+          }}
+        />
+      )}
+      {isLegalTarget && isCaptureTarget && (
+        <View
+          style={{
+            position: 'absolute',
+            width: sqSize * 0.88,
+            height: sqSize * 0.88,
+            borderRadius: sqSize * 0.44,
+            borderWidth: 3.5,
+            borderColor: 'rgba(15, 23, 42, 0.36)',
+          }}
+        />
+      )}
+
+      {isCheckmateKing && (
+        <View style={[styles.classBadge, { backgroundColor: '#EF4444' }]}>
+          <Text style={[styles.classBadgeText, { color: '#FFFFFF' }]}>#</Text>
+        </View>
+      )}
+
+      {badgeColor && badgeSymbol && !isCheckmateKing && (
+        <View style={[styles.classBadge, { backgroundColor: badgeColor }]}>
+          <Text style={styles.classBadgeText}>{badgeSymbol}</Text>
+        </View>
+      )}
+    </Pressable>
+  );
+});
+
 export const ChessBoardView = React.memo(function ChessBoardView({
   fen,
   boardSize,
@@ -340,6 +474,8 @@ export const ChessBoardView = React.memo(function ChessBoardView({
 }: ChessBoardViewProps) {
   const { boardTheme, pieceStyle, is3DMode } = useTheme();
   const theme = BOARD_THEMES[boardTheme];
+  const onMoveRef = useRef(onMove);
+  onMoveRef.current = onMove;
 
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
   const [pendingPromotion, setPendingPromotion] = useState<{ from: string; to: string } | null>(null);
@@ -415,8 +551,8 @@ export const ChessBoardView = React.memo(function ChessBoardView({
   const sqSize = boardSize / 8;
   const boardMatrix = chess.board();
 
-  const handleSquarePress = (square: string) => {
-    if (!interactive || !onMove) return;
+  const handleSquarePress = useCallback((square: string) => {
+    if (!interactive || !onMoveRef.current) return;
     const currentTurn = chess.turn();
     if (playerColor !== 'both' && currentTurn !== playerColor) return;
 
@@ -429,7 +565,7 @@ export const ChessBoardView = React.memo(function ChessBoardView({
         setPendingPromotion({ from: selectedSquare, to: square });
         return;
       }
-      onMove(selectedSquare, square);
+      onMoveRef.current(selectedSquare, square);
       setSelectedSquare(null);
       return;
     }
@@ -444,7 +580,7 @@ export const ChessBoardView = React.memo(function ChessBoardView({
     } else {
       setSelectedSquare(null);
     }
-  };
+  }, [interactive, chess, playerColor, selectedSquare, legalTargets]);
 
   const rows = flipped ? [...Array(8).keys()].reverse() : [...Array(8).keys()];
   const cols = flipped ? [...Array(8).keys()].reverse() : [...Array(8).keys()];
@@ -520,116 +656,29 @@ export const ChessBoardView = React.memo(function ChessBoardView({
                     : null;
 
                 return (
-                  <Pressable
+                  <BoardSquareCell
                     key={square}
-                    onPress={() => handleSquarePress(square)}
-                    style={{
-                      width: sqSize,
-                      height: sqSize,
-                      backgroundColor: bg,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      borderWidth: isArticleHi ? 3 : is3DMode ? 0.45 : 0,
-                      borderColor: isArticleHi ? '#F5C451' : is3DMode ? 'rgba(0,0,0,0.12)' : 'transparent',
-                    }}
-                  >
-                    {/* Rank coordinate */}
-                    {visualCol === 0 && (
-                      <Text
-                        style={[
-                          styles.coordRank,
-                          { color: isLight ? theme.coordLight : theme.coordDark },
-                        ]}
-                      >
-                        {RANKS[r]}
-                      </Text>
-                    )}
-                    {/* File coordinate */}
-                    {visualRow === 7 && (
-                      <Text
-                        style={[
-                          styles.coordFile,
-                          { color: isLight ? theme.coordLight : theme.coordDark },
-                        ]}
-                      >
-                        {FILES[c]}
-                      </Text>
-                    )}
-
-                    {/* Piece (counter-tilted in 3D so pieces stand upright, or topples cleanly on Checkmate!) */}
-                    {piece && (
-                      <View
-                        style={{
-                          zIndex: 10 + visualRow,
-                        }}
-                      >
-                        {piece.type === 'k' && isCheckSq && isCheckmateState ? (
-                          <CheckmatedKingPiece is3DMode={is3DMode}>
-                            <ChessPieceSvg
-                              type={piece.type}
-                              color={piece.color}
-                              size={sqSize * 0.94}
-                              styleId={pieceStyle}
-                              is3D={is3DMode}
-                            />
-                          </CheckmatedKingPiece>
-                        ) : (
-                          <View
-                            style={{
-                              transform: is3DMode ? [{ rotateX: '-16deg' }] : [{ scale: 1 }],
-                            }}
-                          >
-                            <ChessPieceSvg
-                              type={piece.type}
-                              color={piece.color}
-                              size={sqSize * 0.94}
-                              styleId={pieceStyle}
-                              is3D={is3DMode}
-                            />
-                          </View>
-                        )}
-                      </View>
-                    )}
-
-                    {/* Legal move indicator */}
-                    {isLegalTarget && !isCaptureTarget && (
-                      <View
-                        style={{
-                          position: 'absolute',
-                          width: sqSize * 0.28,
-                          height: sqSize * 0.28,
-                          borderRadius: sqSize * 0.14,
-                          backgroundColor: 'rgba(15, 23, 42, 0.30)',
-                        }}
-                      />
-                    )}
-                    {isLegalTarget && isCaptureTarget && (
-                      <View
-                        style={{
-                          position: 'absolute',
-                          width: sqSize * 0.88,
-                          height: sqSize * 0.88,
-                          borderRadius: sqSize * 0.44,
-                          borderWidth: 3.5,
-                          borderColor: 'rgba(15, 23, 42, 0.36)',
-                        }}
-                      />
-                    )}
-
-                    {/* Chess.com Style Instant Checkmate Badge (#) on Defeated King */}
-                    {isCheckSq && isCheckmateState && (
-                      <View style={[styles.classBadge, { backgroundColor: '#EF4444' }]}>
-                        <Text style={[styles.classBadgeText, { color: '#FFFFFF' }]}>#</Text>
-                      </View>
-                    )}
-
-                    {/* Analysis Classification Badge */}
-                    {showBadge && !(isCheckSq && isCheckmateState) && (
-                      <View style={[styles.classBadge, { backgroundColor: showBadge.color }]}>
-                        <Text style={styles.classBadgeText}>{showBadge.symbol}</Text>
-                      </View>
-                    )}
-                  </Pressable>
+                    square={square}
+                    sqSize={sqSize}
+                    bg={bg}
+                    isArticleHi={isArticleHi}
+                    is3DMode={is3DMode}
+                    pieceType={piece ? (piece.type as any) : null}
+                    pieceColor={piece ? piece.color : null}
+                    pieceStyle={pieceStyle}
+                    visualRow={visualRow}
+                    rankLabel={visualCol === 0 ? RANKS[r] : null}
+                    fileLabel={visualRow === 7 ? FILES[c] : null}
+                    coordLight={theme.coordLight}
+                    coordDark={theme.coordDark}
+                    isLight={isLight}
+                    isLegalTarget={isLegalTarget}
+                    isCaptureTarget={isCaptureTarget}
+                    isCheckmateKing={Boolean(piece?.type === 'k' && isCheckSq && isCheckmateState)}
+                    badgeColor={showBadge ? showBadge.color : null}
+                    badgeSymbol={showBadge ? showBadge.symbol : null}
+                    onPressSquare={handleSquarePress}
+                  />
                 );
               })}
             </View>
@@ -705,8 +754,8 @@ export const ChessBoardView = React.memo(function ChessBoardView({
                   key={p}
                   style={styles.promoBtn}
                   onPress={() => {
-                    if (pendingPromotion && onMove) {
-                      onMove(pendingPromotion.from, pendingPromotion.to, p);
+                    if (pendingPromotion && onMoveRef.current) {
+                      onMoveRef.current(pendingPromotion.from, pendingPromotion.to, p);
                     }
                     setPendingPromotion(null);
                     setSelectedSquare(null);
@@ -726,6 +775,24 @@ export const ChessBoardView = React.memo(function ChessBoardView({
         </View>
       </Modal>
     </View>
+  );
+}, (prev, next) => {
+  return (
+    prev.fen === next.fen &&
+    prev.boardSize === next.boardSize &&
+    prev.flipped === next.flipped &&
+    prev.interactive === next.interactive &&
+    prev.playerColor === next.playerColor &&
+    prev.lastMove?.from === next.lastMove?.from &&
+    prev.lastMove?.to === next.lastMove?.to &&
+    prev.bestMoveArrow?.from === next.bestMoveArrow?.from &&
+    prev.bestMoveArrow?.to === next.bestMoveArrow?.to &&
+    prev.blinkHint?.square === next.blinkHint?.square &&
+    prev.blinkHint?.triggerId === next.blinkHint?.triggerId &&
+    prev.classificationBadge?.square === next.classificationBadge?.square &&
+    prev.classificationBadge?.classification === next.classificationBadge?.classification &&
+    prev.hitEffect?.id === next.hitEffect?.id &&
+    (prev.highlightSquares?.join(',') || '') === (next.highlightSquares?.join(',') || '')
   );
 });
 

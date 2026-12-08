@@ -12,6 +12,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useTheme } from '../context/ThemeContext';
+import { quickAnalyzeMatch } from '../services/localChessEngine';
 import { MatchRecord, PlacementTestRecord } from '../types/chess';
 
 interface GameOverCelebrationModalProps {
@@ -290,8 +291,15 @@ export function GameOverCelebrationModal({
               });
               const myCounts = makeCounts();
               const oppCounts = makeCounts();
-              if (Array.isArray(savedMatch?.analyzedMoves) && savedMatch.analyzedMoves.length > 0) {
-                for (const mv of savedMatch.analyzedMoves) {
+              const analyzedRows =
+                Array.isArray(savedMatch?.analyzedMoves) && savedMatch.analyzedMoves.length > 0
+                  ? savedMatch.analyzedMoves
+                  : savedMatch?.movesSan?.length
+                  ? quickAnalyzeMatch(savedMatch.movesSan, pCol).moves
+                  : [];
+
+              if (analyzedRows.length > 0) {
+                for (const mv of analyzedRows) {
                   if (mv.turn === pCol && mv.classification in myCounts) {
                     myCounts[mv.classification as keyof typeof myCounts] += 1;
                   } else if (mv.turn === oCol && mv.classification in oppCounts) {

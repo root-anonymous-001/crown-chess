@@ -2,7 +2,7 @@ import Constants from 'expo-constants';
 import { Chess } from 'chess.js';
 import { io, Socket } from 'socket.io-client';
 import { AnalyzedMove, ChessArticle } from '../types/chess';
-import { analyzeMatchLocally, chooseLocalBotMove, FALLBACK_ARTICLES } from './localChessEngine';
+import { analyzeMatchLocallyAsync, chooseLocalBotMove, FALLBACK_ARTICLES } from './localChessEngine';
 
 export const DEFAULT_CLOUD_SERVER_URL = 'https://crown-chess-server.onrender.com';
 
@@ -314,8 +314,8 @@ export async function analyzeFullMatch(
     }
   }
 
-  // Fallback Deep Scan: local engine + Stockfish.online Depth-15 & Lichess Cloud GM verification on critical plies!
-  const local = analyzeMatchLocally(movesSan, playerColor);
+  // Fallback Deep Scan: async non-blocking local engine + Stockfish.online Depth-15 verification!
+  const local = await analyzeMatchLocallyAsync(movesSan, playerColor);
   let upgradedCount = 0;
   if (forceWake && local.moves.length > 0) {
     const critical = local.moves
@@ -441,4 +441,58 @@ export async function askCoach(
     verifiedBestSan: realBestSan,
     verifiedEval: realEval,
   };
+}
+
+export async function registerPlayerDirectoryEntry(
+  player: {
+    uid: string;
+    username: string;
+    email?: string;
+    elo: number;
+    photoURL?: string | null;
+    skillLabel?: string;
+    bio?: string;
+    country?: string;
+    avatarEmoji?: string;
+  },
+  overrideUrl?: string
+) {
+  if (!player?.uid || player.uid.startsWith('guest_')) return;
+  const base = resolveServerUrl(overrideUrl);
+  try {
+    await postJson(`${base}/api/players/register`, player, 4000);
+  } catch {}
+}
+
+export async function searchPlayersFromServer(
+  searchTerm: string,
+  excludeUid: string,
+  overrideUrl?: string
+): Promise<
+  Array<{
+    uid: string;
+    username: string;
+    elo: number;
+    photoURL?: string | null;
+    skillLabel: string;
+    bio?: string;
+    country?: string;
+    avatarEmoji?: string;
+  }>
+> {
+  const base = resolveServerUrl(overrideUrl);
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const res = await fetch(
+      `${base}/api/players/search?q=${encodeURIComponent(searchTerm)}&excludeUid=${encodeURIComponent(excludeUid)}`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data?.players) ? data.players : [];
+  } catch {
+    return [];
+  }
 }

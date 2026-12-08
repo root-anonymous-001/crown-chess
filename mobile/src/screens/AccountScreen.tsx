@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Image,
   Modal,
@@ -62,7 +62,9 @@ export function AccountScreen() {
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [allStatsOpen, setAllStatsOpen] = useState(false);
-  const [matchHistory, setMatchHistory] = useState<MatchRecord[]>([]);
+  const [matchHistory, setMatchHistory] = useState<MatchRecord[]>(() =>
+    userProfile ? getCachedMatchesFromMemory(userProfile.uid) : []
+  );
   const [loadingStats, setLoadingStats] = useState(false);
   const [statsPeriod, setStatsPeriod] = useState<'7d' | '14d' | '30d' | 'all'>('all');
   const [selectedStatMatch, setSelectedStatMatch] = useState<MatchRecord | null>(null);
@@ -99,6 +101,11 @@ export function AccountScreen() {
   useEffect(() => {
     testServer();
   }, [serverUrlOverride]);
+
+  useEffect(() => {
+    if (!userProfile?.uid) return;
+    fetchLast30Matches(userProfile.uid).then(setMatchHistory).catch(() => {});
+  }, [userProfile?.uid]);
 
   useEffect(() => {
     if (route?.params?.openAllStats) {
@@ -477,10 +484,11 @@ export function AccountScreen() {
       </ScrollView>
 
       {/* Chess.com-style Profile Editor Modal */}
+      {editModalOpen && (
       <Modal
         visible={editModalOpen}
         transparent
-        animationType="slide"
+        animationType="fade"
         onRequestClose={() => setEditModalOpen(false)}
       >
         <View style={styles.modalBackdrop}>
@@ -604,11 +612,13 @@ export function AccountScreen() {
           </View>
         </View>
       </Modal>
+      )}
 
       {/* Deep View All Stats Modal */}
+      {allStatsOpen && (
       <Modal
         visible={allStatsOpen}
-        animationType="slide"
+        animationType="fade"
         onRequestClose={() => {
           if (selectedStatMatch) setSelectedStatMatch(null);
           else setAllStatsOpen(false);
@@ -648,44 +658,68 @@ export function AccountScreen() {
             (() => {
               const sm = selectedStatMatch;
               const smColor: 'w' | 'b' = sm.playerColor || 'w';
-              const quickRes =
-                sm.classificationCounts && Array.isArray(sm.analyzedMoves) && sm.analyzedMoves.length > 0
-                  ? null
-                  : sm.movesSan?.length
-                  ? quickAnalyzeMatch(sm.movesSan, smColor)
-                  : null;
-              const counts: ClassificationCounts = sm.classificationCounts ||
-                quickRes?.counts || {
-                  Brilliant: 0,
-                  Great: 0,
-                  Best: 0,
-                  Book: 0,
-                  Good: 0,
-                  Inaccuracy: 0,
-                  Mistake: 0,
-                  Blunder: 0,
-                };
+              const oppColor: 'w' | 'b' = smColor === 'w' ? 'b' : 'w';
+              const isLocal1v1 = Boolean(sm.isLocal1v1);
+              const needsQuickFallback =
+                (!Array.isArray(sm.analyzedMoves) || sm.analyzedMoves.length === 0) && Boolean(sm.movesSan?.length);
+              const quickRes = needsQuickFallback ? quickAnalyzeMatch(sm.movesSan, smColor) : null;
               const analyzedList =
                 Array.isArray(sm.analyzedMoves) && sm.analyzedMoves.length > 0
                   ? sm.analyzedMoves
                   : quickRes?.moves || [];
+
+              const makeEmptyCounts = (): ClassificationCounts => ({
+                Brilliant: 0, Great: 0, Best: 0, Book: 0,
+                Good: 0, Inaccuracy: 0, Mistake: 0, Blunder: 0,
+              });
+              const myCounts = makeEmptyCounts();
+              const oppCounts = makeEmptyCounts();
+              if (analyzedList.length > 0) {
+                for (const mv of analyzedList) {
+                  if (mv.turn === smColor && mv.classification in myCounts) {
+                    myCounts[mv.classification] += 1;
+                  } else if (mv.turn === oppColor && mv.classification in oppCounts) {
+                    oppCounts[mv.classification] += 1;
+                  }
+                }
+              } else if (sm.classificationCounts) {
+                Object.assign(myCounts, sm.classificationCounts);
+              }
+
+              const plyTimes = Array.isArray(sm.allPlyTimesMs) ? sm.allPlyTimesMs : [];
+              let mySum = 0;
+              let myN = 0;
+              let oppSum = 0;
+              let oppN = 0;
+              for (let i = 0; i < plyTimes.length; i++) {
+                const ms = plyTimes[i];
+                if (!Number.isFinite(ms) || ms <= 0) continue;
+                const turn = i % 2 === 0 ? 'w' : 'b';
+                if (turn === smColor) { mySum += ms; myN++; }
+                else { oppSum += ms; oppN++; }
+              }
               const times = Array.isArray(sm.moveTimesMs) ? sm.moveTimesMs.filter((t) => Number.isFinite(t) && t > 0) : [];
-              const avgSec = times.length ? (times.reduce((a, b) => a + b, 0) / times.length / 1000).toFixed(1) : '—';
+              const avgSec = myN > 0 ? (mySum / myN / 1000).toFixed(1) : times.length ? (times.reduce((a, b) => a + b, 0) / times.length / 1000).toFixed(1) : '—';
+              const oppAvgSec = oppN > 0 ? (oppSum / oppN / 1000).toFixed(1) : '—';
               const fastSec = times.length ? (Math.min(...times) / 1000).toFixed(1) : '—';
               const slowSec = times.length ? (Math.max(...times) / 1000).toFixed(1) : '—';
               const wAcc = sm.whiteAccuracy || quickRes?.whiteAccuracy || 0;
               const bAcc = sm.blackAccuracy || quickRes?.blackAccuracy || 0;
+              const myAcc = smColor === 'w' ? wAcc : bAcc;
+              const oppAcc = oppColor === 'w' ? wAcc : bAcc;
               const resBadgeColor =
                 sm.result === 'win' ? '#22C55E' : sm.result === 'loss' ? '#EF4444' : '#F59E0B';
-              const qualityMeta: { key: keyof ClassificationCounts; color: string }[] = [
-                { key: 'Brilliant', color: '#22D3EE' },
-                { key: 'Great', color: '#38BDF8' },
-                { key: 'Best', color: '#22C55E' },
-                { key: 'Book', color: '#C084FC' },
-                { key: 'Good', color: '#84CC16' },
-                { key: 'Inaccuracy', color: '#FACC15' },
-                { key: 'Mistake', color: '#FB923C' },
-                { key: 'Blunder', color: '#EF4444' },
+              const compareRows: { label: string; color: string; l: string | number; r: string | number }[] = [
+                { label: 'Accuracy', color: palette.primary, l: `${myAcc}%`, r: `${oppAcc}%` },
+                { label: 'Avg Pace', color: palette.accent, l: avgSec === '—' ? '—' : `${avgSec}s`, r: oppAvgSec === '—' ? '—' : `${oppAvgSec}s` },
+                { label: '!! Brilliant', color: '#22D3EE', l: myCounts.Brilliant, r: oppCounts.Brilliant },
+                { label: '! Great', color: '#38BDF8', l: myCounts.Great, r: oppCounts.Great },
+                { label: '★ Best', color: '#22C55E', l: myCounts.Best, r: oppCounts.Best },
+                { label: '📖 Book', color: '#C084FC', l: myCounts.Book, r: oppCounts.Book },
+                { label: '✓ Good', color: '#84CC16', l: myCounts.Good, r: oppCounts.Good },
+                { label: '?! Inacc', color: '#FACC15', l: myCounts.Inaccuracy, r: oppCounts.Inaccuracy },
+                { label: '? Mistake', color: '#FB923C', l: myCounts.Mistake, r: oppCounts.Mistake },
+                { label: '?? Blunder', color: '#EF4444', l: myCounts.Blunder, r: oppCounts.Blunder },
               ];
 
               return (
@@ -740,14 +774,51 @@ export function AccountScreen() {
                   </View>
 
                   <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}>
-                    <Text style={{ color: palette.text, fontWeight: '900', fontSize: 14.5, marginBottom: 8 }}>
-                      Match Move Quality ({smColor === 'w' ? 'White' : 'Black'})
+                    <Text style={{ color: palette.text, fontWeight: '900', fontSize: 14.5, marginBottom: 10 }}>
+                      Chess.com-Style Match Comparison (You vs Opponent)
                     </Text>
-                    <View style={styles.statGrid}>
-                      {qualityMeta.map((q) => (
-                        <View key={q.key} style={[styles.statBox, { backgroundColor: palette.bgElevated }]}>
-                          <Text style={{ color: q.color, fontSize: 11, fontWeight: '800' }}>{q.key}</Text>
-                          <Text style={{ color: palette.text, fontSize: 18, fontWeight: '900' }}>{counts[q.key]}</Text>
+                    <View
+                      style={{
+                        backgroundColor: palette.bgElevated,
+                        borderRadius: 12,
+                        borderWidth: 1,
+                        borderColor: palette.cardBorder,
+                        paddingVertical: 10,
+                        paddingHorizontal: 12,
+                        gap: 7,
+                      }}
+                    >
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          borderBottomWidth: 1,
+                          borderBottomColor: palette.cardBorder,
+                          paddingBottom: 7,
+                          marginBottom: 2,
+                        }}
+                      >
+                        <Text style={{ flex: 1, textAlign: 'center', color: palette.primary, fontWeight: '900', fontSize: 12.5 }}>
+                          {isLocal1v1 ? 'White (P1)' : 'You'}
+                        </Text>
+                        <Text style={{ width: 96, textAlign: 'center', color: palette.textMuted, fontWeight: '800', fontSize: 11 }}>
+                          VS STATS
+                        </Text>
+                        <Text style={{ flex: 1, textAlign: 'center', color: palette.accent, fontWeight: '900', fontSize: 12.5 }} numberOfLines={1}>
+                          {isLocal1v1 ? 'Black (P2)' : (sm.opponentName || 'Opponent').split(' ')[0]}
+                        </Text>
+                      </View>
+                      {compareRows.map((row) => (
+                        <View key={row.label} style={{ flexDirection: 'row', alignItems: 'center' }}>
+                          <Text style={{ flex: 1, textAlign: 'center', color: palette.text, fontWeight: '900', fontSize: 13 }}>
+                            {row.l}
+                          </Text>
+                          <Text style={{ width: 96, textAlign: 'center', color: row.color, fontWeight: '900', fontSize: 11.5 }}>
+                            {row.label}
+                          </Text>
+                          <Text style={{ flex: 1, textAlign: 'center', color: palette.text, fontWeight: '900', fontSize: 13 }}>
+                            {row.r}
+                          </Text>
                         </View>
                       ))}
                     </View>
@@ -892,11 +963,6 @@ export function AccountScreen() {
                       careerCounts[mv.classification as keyof ClassificationCounts] += 1;
                     }
                   }
-                } else if (Array.isArray(m.movesSan) && m.movesSan.length > 0 && filteredMatches.length <= 15) {
-                  const q = quickAnalyzeMatch(m.movesSan, m.playerColor || 'w');
-                  (Object.keys(careerCounts) as (keyof ClassificationCounts)[]).forEach((k) => {
-                    careerCounts[k] += Number(q.counts[k] || 0);
-                  });
                 }
               }
 
@@ -1085,6 +1151,7 @@ export function AccountScreen() {
           )}
         </SafeAreaView>
       </Modal>
+      )}
     </SafeAreaView>
   );
 }

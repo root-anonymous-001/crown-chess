@@ -18,6 +18,52 @@ import {
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { createInitialStats, getSkillTierForElo, SKILL_TIERS } from '../config/constants';
+import { registerPlayerDirectoryEntry, searchPlayersFromServer } from './apiService';
+
+function stripUndefined<T>(input: T): T {
+  if (Array.isArray(input)) {
+    return input.map((v) => stripUndefined(v)) as unknown as T;
+  }
+  if (input && typeof input === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefined(v);
+      }
+    }
+    return out as T;
+  }
+  return input;
+}
+
+function syncPublicPlayerCard(profile: UserProfile) {
+  if (!profile.uid || profile.uid.startsWith('guest_')) return;
+  const publicCard = stripUndefined({
+    uid: profile.uid,
+    username: profile.username,
+    usernameLower: (profile.username || '').toLowerCase(),
+    emailLower: (profile.email || '').toLowerCase(),
+    elo: profile.elo,
+    photoURL: profile.photoURL || null,
+    skillLabel: profile.skillLabel,
+    bio: profile.bio || '',
+    country: profile.country || '🇮🇳 India',
+    avatarEmoji: profile.avatarEmoji || '♟️',
+    updatedAt: Date.now(),
+  });
+  setDoc(doc(db, 'public_players', profile.uid), publicCard, { merge: true }).catch(() => {});
+  registerPlayerDirectoryEntry({
+    uid: profile.uid,
+    username: profile.username,
+    email: profile.email,
+    elo: profile.elo,
+    photoURL: profile.photoURL || null,
+    skillLabel: profile.skillLabel,
+    bio: profile.bio,
+    country: profile.country,
+    avatarEmoji: profile.avatarEmoji,
+  }).catch(() => {});
+}
 import {
   AppNotification,
   BrilliantMoment,
@@ -97,6 +143,7 @@ export async function getOrCreateUserProfile({
           ).catch(() => {});
         }
         await AsyncStorage.setItem(`${LOCAL_PROFILE_KEY}${uid}`, JSON.stringify(normalized));
+        syncPublicPlayerCard(normalized);
         return normalized;
       }
     } catch {}
@@ -140,7 +187,8 @@ export async function getOrCreateUserProfile({
   await AsyncStorage.setItem(`${LOCAL_PROFILE_KEY}${uid}`, JSON.stringify(fresh));
   if (!isGuest) {
     try {
-      await setDoc(doc(db, 'users', uid), fresh, { merge: true });
+      await setDoc(doc(db, 'users', uid), stripUndefined(fresh), { merge: true });
+      syncPublicPlayerCard(fresh);
       await addDoc(collection(db, 'users', uid, 'notifications'), {
         type: 'system',
         title: 'Taaza Tournament Alert: FIDE World Circuit & Grand Swiss 🏆',
@@ -426,8 +474,9 @@ export async function saveMatchAndUpdateStats(
 
   if (!profile.uid.startsWith('guest_')) {
     try {
-      await setDoc(doc(db, 'users', profile.uid), updatedProfile, { merge: true });
-      await setDoc(doc(db, 'users', profile.uid, 'matches', matchId), savedMatch);
+      await setDoc(doc(db, 'users', profile.uid), stripUndefined(updatedProfile), { merge: true });
+      await setDoc(doc(db, 'users', profile.uid, 'matches', matchId), stripUndefined(savedMatch));
+      syncPublicPlayerCard(updatedProfile);
       if (demotionTriggered) {
         await sendNotification(profile.uid, {
           type: 'demotion',
@@ -444,7 +493,7 @@ export async function saveMatchAndUpdateStats(
             matchId,
             createdAt: Date.now(),
           };
-          await setDoc(doc(db, 'users', profile.uid, 'brilliantMoves', item.id), item);
+          await setDoc(doc(db, 'users', profile.uid, 'brilliantMoves', item.id), stripUndefined(item));
         }
       }
     } catch {}
@@ -470,14 +519,31 @@ export async function updateMatchAnalysisInStore(uid: string, matchId: string, p
   }
   if (!uid.startsWith('guest_')) {
     try {
-      await updateDoc(doc(db, 'users', uid, 'matches', matchId), patch as Record<string, unknown>);
+      await setDoc(doc(db, 'users', uid, 'matches', matchId), stripUndefined(patch), { merge: true });
     } catch {}
+  }
+}
+
+async function fetchMatchesFromFirestoreSafe(uid: string): Promise<MatchRecord[]> {
+  try {
+    const q = query(collection(db, 'users', uid, 'matches'), orderBy('createdAt', 'desc'), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as MatchRecord);
+  } catch {
+    try {
+      const snap = await getDocs(query(collection(db, 'users', uid, 'matches'), limit(100)));
+      return snap.docs
+        .map((d) => d.data() as MatchRecord)
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    } catch {
+      return [];
+    }
   }
 }
 
 export async function fetchLast30Matches(uid: string, forceRefresh = false): Promise<MatchRecord[]> {
   const mem = MATCHES_MEM_CACHE.get(uid);
-  if (!forceRefresh && mem && Date.now() - mem.fetchedAt < 30000) {
+  if (!forceRefresh && mem && Date.now() - mem.fetchedAt < 30000 && mem.rows.length > 0) {
     return mem.rows;
   }
 
@@ -487,34 +553,23 @@ export async function fetchLast30Matches(uid: string, forceRefresh = false): Pro
   if (localRows.length > 0 && !forceRefresh) {
     MATCHES_MEM_CACHE.set(uid, { rows: localRows, fetchedAt: Date.now() });
     if (!uid.startsWith('guest_')) {
-      getDocs(query(collection(db, 'users', uid, 'matches'), orderBy('createdAt', 'desc'), limit(100)))
-        .then((snap) => {
-          const rows = snap.docs.map((d) => d.data() as MatchRecord);
-          if (rows.length > 0) {
-            MATCHES_MEM_CACHE.set(uid, { rows, fetchedAt: Date.now() });
-            AsyncStorage.setItem(`${LOCAL_MATCHES_KEY}${uid}`, JSON.stringify(rows)).catch(() => {});
-          }
-        })
-        .catch(() => {});
+      fetchMatchesFromFirestoreSafe(uid).then((rows) => {
+        if (rows.length > 0) {
+          MATCHES_MEM_CACHE.set(uid, { rows, fetchedAt: Date.now() });
+          AsyncStorage.setItem(`${LOCAL_MATCHES_KEY}${uid}`, JSON.stringify(rows)).catch(() => {});
+        }
+      });
     }
     return localRows;
   }
 
   if (!uid.startsWith('guest_')) {
-    try {
-      const q = query(
-        collection(db, 'users', uid, 'matches'),
-        orderBy('createdAt', 'desc'),
-        limit(100)
-      );
-      const snap = await getDocs(q);
-      const rows = snap.docs.map((d) => d.data() as MatchRecord);
-      if (rows.length > 0) {
-        MATCHES_MEM_CACHE.set(uid, { rows, fetchedAt: Date.now() });
-        await AsyncStorage.setItem(`${LOCAL_MATCHES_KEY}${uid}`, JSON.stringify(rows));
-        return rows;
-      }
-    } catch {}
+    const rows = await fetchMatchesFromFirestoreSafe(uid);
+    if (rows.length > 0) {
+      MATCHES_MEM_CACHE.set(uid, { rows, fetchedAt: Date.now() });
+      await AsyncStorage.setItem(`${LOCAL_MATCHES_KEY}${uid}`, JSON.stringify(rows));
+      return rows;
+    }
   }
   MATCHES_MEM_CACHE.set(uid, { rows: localRows, fetchedAt: Date.now() });
   return localRows;
@@ -636,7 +691,8 @@ export async function updateUserProfileDetails(
   await AsyncStorage.setItem(`${LOCAL_PROFILE_KEY}${profile.uid}`, JSON.stringify(updated));
   if (!profile.uid.startsWith('guest_')) {
     try {
-      await setDoc(doc(db, 'users', profile.uid), updated, { merge: true });
+      await setDoc(doc(db, 'users', profile.uid), stripUndefined(updated), { merge: true });
+      syncPublicPlayerCard(updated);
     } catch {}
   }
   return updated;
@@ -645,32 +701,59 @@ export async function updateUserProfileDetails(
 export async function searchUsers(searchTerm: string, currentUid: string): Promise<FriendContact[]> {
   if (currentUid.startsWith('guest_')) return [];
   const trimmed = searchTerm.trim().toLowerCase();
-  try {
-    const snap = await getDocs(query(collection(db, 'users'), limit(50)));
-    return snap.docs
-      .map((d) => d.data() as UserProfile)
-      .filter((u) => {
-        if (u.uid === currentUid) return false;
-        if (!trimmed) return true;
-        return (
-          u.username?.toLowerCase().includes(trimmed) ||
-          u.email?.toLowerCase().includes(trimmed)
-        );
-      })
-      .slice(0, 15)
-      .map((u) => ({
-        uid: u.uid,
-        username: u.username,
-        elo: u.elo,
-        photoURL: u.photoURL,
-        skillLabel: u.skillLabel,
-        bio: u.bio,
-        country: u.country,
-        avatarEmoji: u.avatarEmoji,
-      }));
-  } catch {
-    return [];
+  const byUid = new Map<string, FriendContact>();
+
+  const collectSnapshot = (snapDocs: any[]) => {
+    for (const d of snapDocs) {
+      const u = d.data() as any;
+      if (!u?.uid || u.uid === currentUid) continue;
+      const matches =
+        !trimmed ||
+        String(u.username || '').toLowerCase().includes(trimmed) ||
+        String(u.usernameLower || '').includes(trimmed) ||
+        String(u.email || '').toLowerCase().includes(trimmed) ||
+        String(u.emailLower || '').includes(trimmed);
+      if (!matches) continue;
+      if (!byUid.has(u.uid)) {
+        byUid.set(u.uid, {
+          uid: u.uid,
+          username: u.username || 'Chess Player',
+          elo: Number(u.elo || 400),
+          photoURL: u.photoURL || null,
+          skillLabel: u.skillLabel || 'Player',
+          bio: u.bio || '',
+          country: u.country || '🇮🇳 India',
+          avatarEmoji: u.avatarEmoji || '♟️',
+        });
+      }
+    }
+  };
+
+  // Query public_players, users collection, AND Render player directory in parallel!
+  const [pubRes, usersRes, srvRes] = await Promise.all([
+    getDocs(query(collection(db, 'public_players'), limit(80))).catch(() => null),
+    getDocs(query(collection(db, 'users'), limit(80))).catch(() => null),
+    searchPlayersFromServer(searchTerm, currentUid).catch(() => []),
+  ]);
+
+  if (pubRes) collectSnapshot(pubRes.docs);
+  if (usersRes) collectSnapshot(usersRes.docs);
+  for (const s of srvRes) {
+    if (s?.uid && s.uid !== currentUid && !byUid.has(s.uid)) {
+      byUid.set(s.uid, {
+        uid: s.uid,
+        username: s.username,
+        elo: s.elo,
+        photoURL: s.photoURL || null,
+        skillLabel: s.skillLabel,
+        bio: s.bio,
+        country: s.country,
+        avatarEmoji: s.avatarEmoji,
+      });
+    }
   }
+
+  return [...byUid.values()].slice(0, 20);
 }
 
 export async function fetchFriendsList(friendUids: string[]): Promise<FriendContact[]> {

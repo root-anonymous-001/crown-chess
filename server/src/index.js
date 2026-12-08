@@ -1,10 +1,45 @@
 require('dotenv').config();
+const fs = require('fs');
 const os = require('os');
+const path = require('path');
 const http = require('http');
 const express = require('express');
 const cors = require('cors');
 const { Server } = require('socket.io');
 const { Chess } = require('chess.js');
+
+const PLAYERS_DIR_FILE = path.join(os.tmpdir(), 'crownchess_players_directory.json');
+const playersDirectory = new Map();
+try {
+  if (fs.existsSync(PLAYERS_DIR_FILE)) {
+    const raw = JSON.parse(fs.readFileSync(PLAYERS_DIR_FILE, 'utf8'));
+    if (Array.isArray(raw)) {
+      for (const p of raw) {
+        if (p?.uid && !String(p.uid).startsWith('guest_')) playersDirectory.set(p.uid, p);
+      }
+    }
+  }
+} catch {}
+
+function savePlayerToDirectory(player) {
+  if (!player?.uid || String(player.uid).startsWith('guest_')) return;
+  const entry = {
+    uid: String(player.uid),
+    username: String(player.username || 'Chess Player'),
+    email: player.email ? String(player.email) : '',
+    elo: Number(player.elo || 400),
+    photoURL: player.photoURL || null,
+    skillLabel: player.skillLabel || 'Player',
+    bio: player.bio || '',
+    country: player.country || '🇮🇳 India',
+    avatarEmoji: player.avatarEmoji || '♟️',
+    updatedAt: Date.now(),
+  };
+  playersDirectory.set(entry.uid, entry);
+  try {
+    fs.writeFileSync(PLAYERS_DIR_FILE, JSON.stringify([...playersDirectory.values()].slice(0, 500)));
+  } catch {}
+}
 
 const {
   stockfishWorker,
@@ -79,7 +114,7 @@ const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: '*', methods: ['GET', 'POST'] },
 });
-registerMatchmaking(io);
+registerMatchmaking(io, savePlayerToDirectory);
 
 app.get('/api/health', async (_req, res) => {
   const ollama = await checkOllamaHealth();
@@ -89,6 +124,33 @@ app.get('/api/health', async (_req, res) => {
     ollama,
     timestamp: Date.now(),
   });
+});
+
+app.post('/api/players/register', (req, res) => {
+  const body = req.body || {};
+  if (!body.uid || String(body.uid).startsWith('guest_')) {
+    return res.json({ ok: true, skipped: true });
+  }
+  savePlayerToDirectory(body);
+  res.json({ ok: true, count: playersDirectory.size });
+});
+
+app.get('/api/players/search', (req, res) => {
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const excludeUid = String(req.query.excludeUid || '');
+  const list = [...playersDirectory.values()]
+    .filter((p) => {
+      if (!p?.uid || p.uid === excludeUid) return false;
+      if (!q) return true;
+      return (
+        String(p.username || '').toLowerCase().includes(q) ||
+        String(p.email || '').toLowerCase().includes(q)
+      );
+    })
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+    .slice(0, 25)
+    .map(({ email, ...publicFields }) => publicFields);
+  res.json({ players: list });
 });
 
 app.get('/api/articles', async (req, res) => {
@@ -183,6 +245,9 @@ app.post('/api/analyze-move', async (req, res) => {
       bestMoveUci: effectiveBestUci,
       fenBefore,
       oppReplyUci: afterEval.bestUci,
+      bestPvUci: beforeEval.pvLines?.[0]?.pv || [],
+      afterPvUci: afterEval.pvLines?.[0]?.pv || [],
+      ply,
     });
 
     const explanation = useOllama
@@ -232,6 +297,7 @@ app.post('/api/analyze-match', async (req, res) => {
 
     const chess = initialFen ? new Chess(initialFen) : new Chess();
     const depth = Number(process.env.STOCKFISH_DEPTH) || 10;
+    const perPlyMs = moves.length > 36 ? 70 : 100;
     const analysis = [];
     const whiteAccList = [];
     const blackAccList = [];
@@ -240,7 +306,7 @@ app.post('/api/analyze-match', async (req, res) => {
       b: { Brilliant: 0, Great: 0, Best: 0, Book: 0, Good: 0, Inaccuracy: 0, Mistake: 0, Blunder: 0 },
     };
 
-    let prevEval = await stockfishWorker.evaluate(chess.fen(), { depth, multiPv: 2 });
+    let prevEval = await stockfishWorker.evaluate(chess.fen(), { depth, multiPv: 2, movetimeMs: perPlyMs });
 
     for (let i = 0; i < moves.length; i++) {
       const rawMove = typeof moves[i] === 'string' ? moves[i] : moves[i].san || moves[i].uci;
@@ -250,7 +316,7 @@ app.post('/api/analyze-match', async (req, res) => {
 
       // Advance main chess state
       chess.move(context.san);
-      const afterEval = await stockfishWorker.evaluate(context.fenAfter, { depth, multiPv: 2 });
+      const afterEval = await stockfishWorker.evaluate(context.fenAfter, { depth, multiPv: 2, movetimeMs: perPlyMs });
 
       const moverSign = context.turn === 'w' ? 1 : -1;
       const evalBeforeMover = prevEval.evalCp * moverSign;
@@ -294,6 +360,9 @@ app.post('/api/analyze-match', async (req, res) => {
         bestMoveUci: effectiveBestUci,
         fenBefore,
         oppReplyUci: afterEval.bestUci,
+        bestPvUci: prevEval.pvLines?.[0]?.pv || [],
+        afterPvUci: afterEval.pvLines?.[0]?.pv || [],
+        ply: i + 1,
         isUserMove,
         opponentName,
       });
