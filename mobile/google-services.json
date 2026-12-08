@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "642544329423-5qdrvc8r8ufiphrom4kjllhjhd79k705.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.crownchess.app",
+            "certificate_hash": "2232c34394942b8c048f57b9a097eb740bf81a92"
+          }
+        },
+        {
           "client_id": "642544329423-2vol959chcb02v69pbfvdie1bl8hh207.apps.googleusercontent.com",
           "client_type": 3
         }
