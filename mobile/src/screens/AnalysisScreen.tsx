@@ -318,6 +318,9 @@ export function AnalysisScreen() {
           bestSan: currentMove?.bestSan,
           evalDisplay: currentMove?.evalDisplay,
           motifs: currentMove?.motifs,
+          whyPlayed: currentMove?.explanation?.whyPlayed,
+          whatItDoes: currentMove?.explanation?.whatItDoes,
+          classification: currentMove?.classification,
         },
         serverUrlOverride
       );

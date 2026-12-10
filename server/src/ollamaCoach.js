@@ -150,16 +150,22 @@ async function askCoachQuestion({
   turnColor = 'w',
   question,
   bestSan,
+  suggestedBestSan,
   bestPurpose,
   evalDisplay,
   motifs,
+  whyPlayed,
+  whatItDoes,
+  classification,
+  bestPvSan = [],
+  oppPvSan = [],
   mentionedMoves = [],
 }) {
   const moveRefutationFacts = mentionedMoves.length
     ? mentionedMoves
         .map(
           (m) =>
-            `${m.san} -> after move eval ${m.evalAfterDisplay}, opponent strongest reply ${m.refutationSan || 'none'}${
+            `${m.san} -> after move eval ${m.evalAfterDisplay}, opponent strongest reply ${m.refLine?.length ? m.refLine.join(' → ') : m.refutationSan || 'none'}${
               m.isBlunder ? ' (BLUNDER! Loses heavily)' : ''
             }`
         )
@@ -167,13 +173,20 @@ async function askCoachQuestion({
     : 'None';
 
   const cleanMotifs = Array.isArray(motifs) ? motifs.filter(Boolean) : [];
+  const pvTwoSided = bestPvSan.length ? bestPvSan.join(' → ') : bestSan || 'N/A';
+  const afterTwoSided = oppPvSan.length ? oppPvSan.join(' → ') : 'N/A';
+
   const prompt = `You are a sharp World-Champion Chess Coach (Magnus Carlsen + Mikhail Tal + D Gukesh wisdom in crisp, natural Hinglish).
-ALWAYS trust ONLY Stockfish 16 NNUE verified facts below. If the player points out a trap like "Rxh2 captures my Queen", directly validate their insight honestly!
-Keep under 80 words.
-Position FEN: ${fenBefore || fen}
-Side to Move: ${turnColor === 'w' ? 'White' : 'Black'}
-Move Played in Game: ${playedSan || 'N/A'}
-Stockfish 16 True Best Move: ${bestPurpose || bestSan || 'N/A'} (Eval: ${evalDisplay || '0.0'})
+ALWAYS compute & explain BOTH sides' moves (if player plays X, what opponent replies Y, and how player responds Z).
+Check what suggestion the analysis gave (${suggestedBestSan || bestSan}) and directly answer why it was best OR honestly verify if the user's alternative works.
+Keep under 110 words.
+Position Before Move FEN: ${fenBefore || fen}
+Position After Move FEN: ${fen}
+Side to Move Before: ${turnColor === 'w' ? 'White' : 'Black'}
+Move Played: ${playedSan || 'N/A'} (${classification || 'Reviewed'})
+Analysis Note Shown: ${whyPlayed || ''} ${whatItDoes || ''}
+Engine Best Suggestion: ${bestPurpose || bestSan || 'N/A'} (2-Sided Best Line: ${pvTwoSided})
+After Played Move Best Counter-Line: ${afterTwoSided} (Current Eval: ${evalDisplay || '0.0'})
 Specific Move(s) Tested From Question: ${moveRefutationFacts}
 Key Motifs: ${cleanMotifs.join(', ') || 'King safety, piece activity & defended squares'}
 Player Question: ${question}`;
@@ -230,7 +243,7 @@ Player Question: ${question}`;
   const blunderAlert = mentionedMoves.find((m) => m.isBlunder);
   if (blunderAlert) {
     return {
-      answer: `Bilkul sahi pakda boss! Agar ${blunderAlert.san} khelte toh opponent turant ${blunderAlert.refutationSan || 'strong counter'} maar kar game palat deta (eval ${blunderAlert.evalAfterDisplay}). Stockfish 16 ke hisaab se yahan asli GM chaal ${bestSan || 'safe positional move'} hai (${evalDisplay || '0.0'})!`,
+      answer: `Sahi point pakda! Agar ${blunderAlert.san} khelte toh opponent turant ${blunderAlert.refLine?.length ? blunderAlert.refLine.join(' → ') : blunderAlert.refutationSan || 'strong counter'} maar deta (eval ${blunderAlert.evalAfterDisplay}). Stockfish ke hisaab se yahan best 2-sided plan ${pvTwoSided} hai (${evalDisplay || '0.0'})!`,
       source: 'stockfish-16-coach',
     };
   }
@@ -238,13 +251,17 @@ Player Question: ${question}`;
   if (mentionedMoves.length > 0) {
     const first = mentionedMoves[0];
     return {
-      answer: `${first.san} ke baad Stockfish eval ${first.evalAfterDisplay} banta hai (opponent ka sharpest reply: ${first.refutationSan || 'consolidation'}). Yahan sabse accurate Stockfish GM choice ${bestSan || 'center control'} hai (${evalDisplay || '0.0'}) — ${cleanMotifs.join(', ') || 'piece safety aur tactics pe dhyaan rakho'}.`,
+      answer: `${first.san} ke baad Stockfish eval ${first.evalAfterDisplay} banta hai — opponent reply line: ${first.refLine?.length ? first.refLine.join(' → ') : first.refutationSan || 'consolidation'}. Uska comparison best suggestion ${bestSan || 'engine move'} (line: ${pvTwoSided}) se karne par ${bestSan || 'engine line'} zyada accurate control deta hai (${evalDisplay || '0.0'}).`,
       source: 'stockfish-16-coach',
     };
   }
 
+  const whyBestLine = bestSan && playedSan && bestSan !== playedSan
+    ? `${playedSan} ke badle ${bestSan} suggest kiya gaya kyunki 2-sided line (${pvTwoSided}) dono sides ke best replies ke baad position eval ${evalDisplay || '0.0'} par strong rakhti hai.`
+    : `Current board par 2-sided best continuation ${oppPvSan.length ? afterTwoSided : pvTwoSided} hai (Eval: ${evalDisplay || '0.0'}).`;
+
   return {
-    answer: `Stockfish 16 ke hisaab se position eval ${evalDisplay || '0.0'} hai aur yahan asli best move ${bestSan || 'center control & defense'} hai. Dhyaan rakhna: ${cleanMotifs.join(', ') || 'Raja ki safety aur undefended pieces check karte raho'}.`,
+    answer: `${whyBestLine} Key focus: ${cleanMotifs.join(', ') || 'piece safety, traps & counter-threats'}.`,
     source: 'stockfish-16-coach',
   };
 }

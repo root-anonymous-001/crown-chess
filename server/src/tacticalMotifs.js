@@ -226,7 +226,23 @@ function inspectMoveContext(fenBefore, moveSanOrUci, bestUci) {
   const before = new Chess(fenBefore);
   const turn = before.turn();
   const opp = turn === 'w' ? 'b' : 'w';
+  const wasInCheck = before.inCheck();
   const matBefore = getMaterialBalance(before);
+
+  // Check if moving piece was under attack BEFORE moving, and which friendly pieces were attacked before
+  const attackedOwnBefore = [];
+  const bBefore = before.board();
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const p = bBefore[r][c];
+      if (p && p.color === turn && p.type !== 'k') {
+        const sq = `${FILES[c]}${8 - r}`;
+        if (before.isAttacked(sq, opp) && !before.isAttacked(sq, turn)) {
+          attackedOwnBefore.push({ square: sq, type: p.type, piece: PIECE_NAMES[p.type] });
+        }
+      }
+    }
+  }
 
   let playedMove = null;
   try {
@@ -253,6 +269,11 @@ function inspectMoveContext(fenBefore, moveSanOrUci, bestUci) {
   const givesCheckmate = after.isCheckmate();
   const isCastle = playedMove.flags.includes('k') || playedMove.flags.includes('q');
   const isPromotion = Boolean(playedMove.promotion);
+
+  // Check if a previously undefended friendly piece just became defended or saved
+  const savedOwn = attackedOwnBefore.find((x) => x.square === playedMove.from && !after.isAttacked(playedMove.to, opp)) || null;
+  const defendedAlly = attackedOwnBefore.find((x) => x.square !== playedMove.from && after.isAttacked(x.square, turn)) || null;
+  const escapedFromThreat = wasInCheck || Boolean(savedOwn);
 
   const oppTargets = findTacticalTargets(after, opp);
   const ownTargets = findTacticalTargets(after, turn);
@@ -310,6 +331,10 @@ function inspectMoveContext(fenBefore, moveSanOrUci, bestUci) {
     givesCheckmate,
     isCastle,
     isPromotion,
+    wasInCheck,
+    escapedFromThreat,
+    savedOwn,
+    defendedAlly,
     isMaterialSacrifice,
     bestSan,
     oppTargets,
@@ -366,25 +391,33 @@ function buildDeterministicExplanation({
   isUserMove = true,
   opponentName = 'Opponent',
 }) {
-  const { san, movedPiece, capturedPiece, givesCheckmate, givesCheck, isCastle, oppTargets, ownTargets, boardTactics, motifs } = context;
+  const { san, movedPiece, capturedPiece, givesCheckmate, givesCheck, isCastle, wasInCheck, savedOwn, defendedAlly, oppTargets, ownTargets, boardTactics, motifs } = context;
 
-  // 1. Concrete explanation of WHY this move happened on the actual board
+  // 1. Concrete explanation of WHY this move happened on the actual board (never just repeat "X ko Y par bheja")
   const whyParts = [];
   const openingIdea = getOpeningIdea(san, ply, context.to);
   if (givesCheckmate) {
     whyParts.push(
       isUserMove
         ? `${san} ne seedha CHECKMATE seal kar diya — opponent ke Raja ke paas koi legal escape nahi bacha!`
-        : `${opponentName} ne ${san} se CHECKMATE deliver kar diya — back-rank/king defense toot gayi.`
+        : `${opponentName} ne ${san} se CHECKMATE deliver kar diya — king shelter/back-rank defense toot gayi.`
     );
+  } else if (wasInCheck) {
+    whyParts.push(`${isUserMove ? 'Tune' : `${opponentName} ne`} check se nikalne ke liye ${san} khelkar ${movedPiece} ko ${context.to} par shift kiya${capturedPiece ? ` (${capturedPiece} kaatte hue)` : ''}.`);
+  } else if (savedOwn) {
+    whyParts.push(`${isUserMove ? 'Tune' : `${opponentName} ne`} opponent ke attack se ${savedOwn.piece} ko bachane ke liye ${context.to} par retreat/shift kiya.`);
+  } else if (defendedAlly) {
+    whyParts.push(`${defendedAlly.square} par attack me aaye ${defendedAlly.piece} ko protect karne ke liye ${san} khela.`);
   } else if (isCastle) {
     whyParts.push(`${isUserMove ? 'Tune' : `${opponentName} ne`} ${san} se Raja ko castled shelter me safe kiya aur Rook ko central files par activate kiya.`);
   } else if (capturedPiece) {
     whyParts.push(`${isUserMove ? 'Tune' : `${opponentName} ne`} ${san} se ${context.to} par ${capturedPiece} capture kiya${givesCheck ? ' with check!' : '.'}`);
   } else if (openingIdea) {
     whyParts.push(`${san}: ${openingIdea}.`);
+  } else if (movedPiece === 'king') {
+    whyParts.push(`${isUserMove ? 'Tune' : `${opponentName} ne`} ${san} se King ko ${context.to} par shift karke rooks connect / back-rank threats avoid karne ki koshish ki.`);
   } else {
-    whyParts.push(`${isUserMove ? 'Tune' : `${opponentName} ne`} ${san} se ${movedPiece} ko ${context.to} par deploy kiya${givesCheck ? ' (Raja pe seedha check!)' : '.'}`);
+    whyParts.push(`${isUserMove ? 'Tune' : `${opponentName} ne`} ${san} se ${movedPiece} ko ${context.to} par activate kiya${givesCheck ? ' (Raja pe seedha check!)' : ' taaki key squares/diagonals par control badhe.'}`);
   }
 
   if (boardTactics.directHits.length >= 2) {
@@ -399,13 +432,21 @@ function buildDeterministicExplanation({
     whyParts.push(`${oppTargets[0].square} par bina support ka ${oppTargets[0].piece} ab direct nishane par hai.`);
   }
 
-  // 2. Concrete Multi-Move Continuations (Best PV + Opponent Reply PV)
+  // 2. Concrete Two-Sided Multi-Move Continuations (You -> Opponent Reply -> Counter)
   const oppReplyInfo = describeUciMoveInHinglish(context.fenAfter, oppReplyUci);
   const bestInfo = describeUciMoveInHinglish(fenBefore, bestMoveUci);
-  const afterSanLine = pvUciToSanList(context.fenAfter, afterPvUci, 3);
-  const bestSanLine = pvUciToSanList(fenBefore, bestPvUci, 3);
-  const continuationText = afterSanLine.length >= 2 ? `Engine line: ${afterSanLine.join(' → ')}.` : '';
-  const bestContinuationText = bestSanLine.length >= 2 ? `Top GM line: ${bestSanLine.join(' → ')}.` : '';
+  const afterSanLine = pvUciToSanList(context.fenAfter, afterPvUci, 4);
+  const bestSanLine = pvUciToSanList(fenBefore, bestPvUci, 4);
+  const twoSidedAfterText =
+    afterSanLine.length >= 2
+      ? `2-Side Calc: ${afterSanLine[0]} (reply) → ${afterSanLine[1]} (counter)${afterSanLine[2] ? ` → ${afterSanLine[2]}` : ''}.`
+      : '';
+  const twoSidedBestText =
+    bestSanLine.length >= 2
+      ? `2-Side Line: ${bestSanLine[0]} → opponent ${bestSanLine[1]}${bestSanLine[2] ? ` → then ${bestSanLine[2]}` : ''}.`
+      : '';
+  const continuationText = twoSidedAfterText;
+  const bestContinuationText = twoSidedBestText;
 
   // 3. Concrete Strategic & Tactical Impact ("Iska Asar & Possibilities")
   let verdict = '';

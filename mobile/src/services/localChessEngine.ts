@@ -556,6 +556,10 @@ function buildGmCommentary({
   bestSan,
   bestPurpose,
   oppReply,
+  oppFollowUp,
+  wasInCheck = false,
+  savedPiece = null,
+  defendedAlly = null,
   ownHanging,
   oppHanging,
   tactics,
@@ -571,6 +575,10 @@ function buildGmCommentary({
   bestSan: string;
   bestPurpose: string;
   oppReply: Move | null;
+  oppFollowUp?: Move | null;
+  wasInCheck?: boolean;
+  savedPiece?: { square: string; piece: string } | null;
+  defendedAlly?: { square: string; piece: string } | null;
   ownHanging: { square: string; piece: string; val: number }[];
   oppHanging: { square: string; piece: string; val: number }[];
   tactics: { directHits: { square: string; piece: string; val: number }[]; deepQueenRaid: boolean };
@@ -586,14 +594,22 @@ function buildGmCommentary({
     whyPlayed = isUserMove
       ? `Checkmate!! ${played.san} ne opponent ke Raja ko har escape square par lock kar diya!`
       : `Opponent ne ${played.san} se CHECKMATE deliver kar diya — king shelter/back-rank block nahi hua.`;
+  } else if (wasInCheck) {
+    whyPlayed = `${isUserMove ? 'Tune' : 'Opponent ne'} check se bachne ke liye ${played.san} khelkar ${movedPiece} ko safe square ${played.to} par shift kiya${captured ? ` (${captured} kaatte hue)` : ''}.`;
+  } else if (savedPiece) {
+    whyPlayed = `${isUserMove ? 'Tune' : 'Opponent ne'} threat me aaye ${savedPiece.piece} ko ${played.to} par bachaya.`;
+  } else if (defendedAlly) {
+    whyPlayed = `${defendedAlly.square} par attack me aaye ${defendedAlly.piece} ko support dene ke liye ${played.san} khela.`;
   } else if (played.flags.includes('k') || played.flags.includes('q')) {
     whyPlayed = `${isUserMove ? 'Tune' : 'Opponent ne'} ${played.san} se Raja ko castle safety di aur Rook active file par laaya.`;
   } else if (captured) {
     whyPlayed = `${isUserMove ? 'Tune' : 'Opponent ne'} ${played.san} se ${played.to} par ${captured} capture kiya${inCheck ? ' + check!' : '.'}`;
   } else if (openingIdea) {
     whyPlayed = `${played.san}: ${openingIdea}.`;
+  } else if (played.piece === 'k') {
+    whyPlayed = `${isUserMove ? 'Tune' : 'Opponent ne'} ${played.san} se King ko ${played.to} par shift karke rooks connect aur back-rank khatra kam karne ki koshish ki.`;
   } else {
-    whyPlayed = `${isUserMove ? 'Tune' : 'Opponent ne'} ${played.san} se ${movedPiece} ko ${played.to} par bheja${inCheck ? ' — seedha Raja par check!' : '.'}`;
+    whyPlayed = `${isUserMove ? 'Tune' : 'Opponent ne'} ${played.san} se ${movedPiece} ko ${played.to} par activate kiya${inCheck ? ' — seedha Raja par check!' : ' taaki key squares par pressure badhe.'}`;
   }
 
   if (tactics.directHits.length >= 2) {
@@ -608,22 +624,26 @@ function buildGmCommentary({
   const oppSummary = oppReply
     ? `${oppReply.san} (${oppReply.captured ? `${oppReply.to} par ${PIECE_NAMES[oppReply.captured]} capture` : `${PIECE_NAMES[oppReply.piece]} → ${oppReply.to}`}${oppReply.san.includes('+') ? ' + check' : ''})`
     : null;
+  const twoSidedStr =
+    oppReply && oppFollowUp
+      ? `2-Side Line: ${oppReply.san} → counter ${oppFollowUp.san}.`
+      : '';
 
   let whatItDoes = '';
   if (!isUserMove) {
     if (isMateDelivered) {
       whatItDoes = 'Match yahan checkmate par khatam hua — pichhle 2-3 moves check karo jahan defending piece ya escape square khola ja sakta tha.';
     } else if (classification === 'Blunder' || classification === 'Mistake' || classification === 'Inaccuracy') {
-      whatItDoes = `Mauka khul gaya (${evalDisplay})! Opponent ne ${(cpLoss / 100).toFixed(1)} pawn ka error kiya. ${oppSummary ? `Turant ${oppSummary} se punish karo!` : 'Sharp tactical counter lagao!'}`;
+      whatItDoes = `Mauka khul gaya (${evalDisplay})! Opponent ne ${(cpLoss / 100).toFixed(1)} pawn ka error kiya. ${oppSummary ? `Turant ${oppSummary} se punish karo! ${twoSidedStr}` : 'Sharp tactical counter lagao!'}`;
     } else if (tactics.deepQueenRaid && played.piece === 'q') {
-      whatItDoes = `Opponent ki ${played.san} deep raid (${evalDisplay})${tactics.directHits.length ? ` — ${tactics.directHits.map((h) => h.square).join(', ')} par threat hai` : ''}. ${oppSummary ? `Best counter: ${oppSummary} se Queen par tempo gain ya defenders coordinate karo!` : 'Queen trap / counter-attack checks scan karo!'}`;
+      whatItDoes = `Opponent ki ${played.san} deep raid (${evalDisplay})${tactics.directHits.length ? ` — ${tactics.directHits.map((h) => h.square).join(', ')} par threat hai` : ''}. ${oppSummary ? `Best counter: ${oppSummary} se Queen par tempo gain ya defenders coordinate karo! ${twoSidedStr}` : 'Queen trap / counter-attack checks scan karo!'}`;
     } else if (tactics.directHits.length > 0) {
-      whatItDoes = `Threat Alert (${evalDisplay}): ${tactics.directHits[0].square} ka ${tactics.directHits[0].piece} pressure me hai. ${oppSummary ? `Strongest reply: ${oppSummary}.` : 'Is threat ko defend ya counter-attack karo.'}`;
+      whatItDoes = `Threat Alert (${evalDisplay}): ${tactics.directHits[0].square} ka ${tactics.directHits[0].piece} pressure me hai. ${oppSummary ? `Strongest reply: ${oppSummary}. ${twoSidedStr}` : 'Is threat ko defend ya counter-attack karo.'}`;
     } else {
-      whatItDoes = `${played.san} ke baad eval ${evalDisplay} hai. ${oppSummary ? `Tumhara best continuation: ${oppSummary} taaki board control waapas aaye.` : 'Development aur central breaks par kaam rakho.'}`;
+      whatItDoes = `${played.san} ke baad eval ${evalDisplay} hai. ${oppSummary ? `Tumhara best continuation: ${oppSummary}. ${twoSidedStr}` : 'Development aur central breaks par kaam rakho.'}`;
     }
   } else if (classification === 'Brilliant') {
-    whatItDoes = `Sharp Sacrifice (${evalDisplay})!! Risk lekar bhi ${played.san} zabardast initiative aur attack create karta hai. ${oppSummary ? `Expected reply: ${oppSummary}.` : ''}`;
+    whatItDoes = `Sharp Sacrifice (${evalDisplay})!! Risk lekar bhi ${played.san} zabardast initiative aur attack create karta hai. ${oppSummary ? `Expected reply: ${oppSummary}. ${twoSidedStr}` : ''}`;
   } else if (classification === 'Best' || classification === 'Great' || classification === 'Book') {
     const perk =
       tactics.directHits.length >= 2
@@ -631,9 +651,9 @@ function buildGmCommentary({
         : captured
         ? 'Material/square cleanly jeeta'
         : 'Strongest piece activity aur structure bani rahi';
-    whatItDoes = `Accurate GM choice (${evalDisplay}) — ${perk}. ${oppSummary ? `Opponent ki top reply ${oppSummary} dhyan me rakho.` : ''}`;
+    whatItDoes = `Accurate GM choice (${evalDisplay}) — ${perk}. ${oppSummary ? `Opponent ki expected reply ${oppSummary}. ${twoSidedStr}` : ''}`;
   } else if (classification === 'Good') {
-    whatItDoes = `Practical chaal (${evalDisplay}), par ${bestSan !== played.san ? `${bestSan} (${bestPurpose}) zyada strong edge deta.` : ''} ${oppSummary ? `Expected reply: ${oppSummary}.` : ''}`;
+    whatItDoes = `Practical chaal (${evalDisplay}), par ${bestSan !== played.san ? `${bestSan} (${bestPurpose}) zyada strong edge deta.` : ''} ${oppSummary ? `Expected reply: ${oppSummary}. ${twoSidedStr}` : ''}`;
   } else {
     const slip =
       ownHanging.length > 0
@@ -641,7 +661,7 @@ function buildGmCommentary({
         : oppSummary
         ? `opponent ko ${oppSummary} ka direct shot mil gaya`
         : `${(cpLoss / 100).toFixed(1)} pawn ka advantage nikal gaya`;
-    whatItDoes = `${classification} (${evalDisplay}): ${slip}. ${bestSan !== played.san ? `Better move: ${bestSan} (${bestPurpose}).` : ''}`;
+    whatItDoes = `${classification} (${evalDisplay}): ${slip}. ${bestSan !== played.san ? `Better move: ${bestSan} (${bestPurpose}).` : ''} ${twoSidedStr}`;
   }
 
   return {
@@ -649,7 +669,7 @@ function buildGmCommentary({
     whatItDoes: whatItDoes.trim().replace(/\s+/g, ' '),
     betterAlternative: !isUserMove
       ? oppSummary
-        ? `Your best counter: ${oppSummary}`
+        ? `Your best counter: ${oppSummary}${oppFollowUp ? ` → ${oppFollowUp.san}` : ''}`
         : 'Defend threats & stay active!'
       : bestMove && bestSan !== played.san
       ? `Champion move: ${bestSan} (${bestPurpose})`
@@ -667,6 +687,8 @@ function analyzeSinglePlyFast(
   const turn = chess.turn();
   const oppTurn = turn === 'w' ? 'b' : 'w';
   const sign = turn === 'w' ? 1 : -1;
+  const wasInCheck = chess.inCheck();
+  const attackedBefore = findHangingTargets(chess, turn);
   const evalBefore = evaluateStaticCp(chess);
 
   const played = chess.move(san);
@@ -681,13 +703,14 @@ function analyzeSinglePlyFast(
     : played.captured || chess.inCheck()
     ? evaluateAfterNoisyReplies(chess, Date.now() + 2)
     : evaluateStaticCp(chess);
-  const movedPiece = PIECE_NAMES[played.piece];
   const captured = played.captured ? PIECE_NAMES[played.captured] : null;
   const ownHanging = findHangingTargets(chess, turn);
   const oppHanging = findHangingTargets(chess, oppTurn);
+  const savedPiece = attackedBefore.find((x) => x.square === played.from && !chess.isAttacked(played.to as any, oppTurn)) || null;
+  const defendedAlly = attackedBefore.find((x) => x.square !== played.from && chess.isAttacked(x.square as any, turn)) || null;
   const tactics = inspectBoardTacticsLocal(chess, played);
 
-  // Pick fastest immediate opponent counter-reply so commentary is concrete even before Deep Scan!
+  // Pick fastest immediate opponent counter-reply + 2nd-ply counter so 2-sided flow is clear
   const oppMoves = orderMoves(chess.moves({ verbose: true })).slice(0, 5);
   let oppReply: Move | null = oppMoves[0] || null;
   let oppBestScore = oppTurn === 'w' ? -Infinity : Infinity;
@@ -699,6 +722,12 @@ function analyzeSinglePlyFast(
       oppBestScore = v;
       oppReply = rm;
     }
+  }
+  let oppFollowUp: Move | null = null;
+  if (oppReply) {
+    chess.move(oppReply);
+    oppFollowUp = orderMoves(chess.moves({ verbose: true }))[0] || null;
+    chess.undo();
   }
 
   const isSacrifice =
@@ -748,6 +777,10 @@ function analyzeSinglePlyFast(
     bestSan: played.san,
     bestPurpose: '',
     oppReply,
+    oppFollowUp,
+    wasInCheck,
+    savedPiece,
+    defendedAlly,
     ownHanging,
     oppHanging,
     tactics,
@@ -797,6 +830,8 @@ function analyzeSinglePly(
   const turn = chess.turn();
   const oppTurn = turn === 'w' ? 'b' : 'w';
   const sign = turn === 'w' ? 1 : -1;
+  const wasInCheck = chess.inCheck();
+  const attackedBefore = findHangingTargets(chess, turn);
 
   const legal = orderMoves(chess.moves({ verbose: true }), undefined, chess);
   const mateCandidate = legal.find((m) => m.san.includes('#'));
@@ -879,6 +914,14 @@ function analyzeSinglePly(
   const captured = played.captured ? PIECE_NAMES[played.captured] : null;
   const ownHanging = findHangingTargets(chess, turn);
   const oppHanging = findHangingTargets(chess, oppTurn);
+  const savedPiece = attackedBefore.find((x) => x.square === played.from && !chess.isAttacked(played.to as any, oppTurn)) || null;
+  const defendedAlly = attackedBefore.find((x) => x.square !== played.from && chess.isAttacked(x.square as any, turn)) || null;
+  let oppFollowUp: Move | null = null;
+  if (oppReply) {
+    chess.move(oppReply);
+    oppFollowUp = orderMoves(chess.moves({ verbose: true }))[0] || null;
+    chess.undo();
+  }
   const isSacrifice =
     chess.isAttacked(played.to, oppTurn) &&
     !chess.isAttacked(played.to, turn) &&
@@ -925,6 +968,10 @@ function analyzeSinglePly(
     bestSan,
     bestPurpose,
     oppReply,
+    oppFollowUp,
+    wasInCheck,
+    savedPiece,
+    defendedAlly,
     ownHanging,
     oppHanging,
     tactics,

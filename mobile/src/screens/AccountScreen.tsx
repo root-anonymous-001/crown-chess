@@ -17,9 +17,9 @@ import { BOARD_THEMES, CLASSIFICATION_META, PIECE_STYLES } from '../config/const
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { checkServerHealth, resolveServerUrl } from '../services/apiService';
-import { fetchLast30Matches, getCachedMatchesFromMemory, updateUserProfileDetails } from '../services/firestoreService';
+import { fetchFriendsList, fetchLast30Matches, getCachedMatchesFromMemory, updateUserProfileDetails } from '../services/firestoreService';
 import { quickAnalyzeMatch } from '../services/localChessEngine';
-import { BoardThemeId, ClassificationCounts, MatchRecord, PieceStyleId, TimeCategory } from '../types/chess';
+import { BoardThemeId, ClassificationCounts, FriendContact, MatchRecord, PieceStyleId, TimeCategory } from '../types/chess';
 import { ChessPieceSvg } from '../components/ChessPieceSvg';
 
 function pct(part: number, total: number): string {
@@ -65,6 +65,7 @@ export function AccountScreen() {
   const [matchHistory, setMatchHistory] = useState<MatchRecord[]>(() =>
     userProfile ? getCachedMatchesFromMemory(userProfile.uid) : []
   );
+  const [friendsList, setFriendsList] = useState<FriendContact[]>([]);
   const [loadingStats, setLoadingStats] = useState(false);
   const [statsPeriod, setStatsPeriod] = useState<'7d' | '14d' | '30d' | 'all'>('all');
   const [selectedStatMatch, setSelectedStatMatch] = useState<MatchRecord | null>(null);
@@ -105,6 +106,16 @@ export function AccountScreen() {
   useEffect(() => {
     if (!userProfile?.uid) return;
     fetchLast30Matches(userProfile.uid).then(setMatchHistory).catch(() => {});
+    fetchFriendsList(userProfile.friends || [], userProfile.uid)
+      .then((list) => {
+        setFriendsList(list);
+        const ids = list.map((f) => f.uid);
+        const cur = userProfile.friends || [];
+        if (ids.some((id) => !cur.includes(id))) {
+          refreshProfile({ ...userProfile, friends: [...new Set([...cur, ...ids])] });
+        }
+      })
+      .catch(() => {});
   }, [userProfile?.uid]);
 
   useEffect(() => {
@@ -213,6 +224,63 @@ export function AccountScreen() {
               {userProfile.bio}
             </Text>
           ) : null}
+        </View>
+
+        {/* Friends Count + Quick Added Friends Section (Tap Count -> Chat -> Friends!) */}
+        <View style={[styles.card, { backgroundColor: palette.card, borderColor: palette.cardBorder, gap: 8 }]}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text style={{ color: palette.text, fontWeight: '900', fontSize: 15 }}>Chess Friends</Text>
+            <Pressable
+              onPress={() => navigation.navigate('ChatTab', { initialTab: 'friends', ts: Date.now() })}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                backgroundColor: `${palette.primary}22`,
+                borderWidth: 1,
+                borderColor: palette.primary,
+                borderRadius: 999,
+                paddingHorizontal: 11,
+                paddingVertical: 5,
+              }}
+            >
+              <Ionicons name="people" size={14} color={palette.primary} />
+              <Text style={{ color: palette.primary, fontWeight: '900', fontSize: 12.5 }}>
+                {Math.max(friendsList.length, userProfile?.friends?.length || 0)} Friends →
+              </Text>
+            </Pressable>
+          </View>
+          {friendsList.length === 0 ? (
+            <Pressable onPress={() => navigation.navigate('ChatTab', { initialTab: 'friends', ts: Date.now() })}>
+              <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                Tap above to browse all CrownChess players, send Friend Requests, and inspect profiles!
+              </Text>
+            </Pressable>
+          ) : (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+              {friendsList.slice(0, 6).map((f) => (
+                <Pressable
+                  key={f.uid}
+                  onPress={() => navigation.navigate('ChatTab', { initialTab: 'friends', ts: Date.now() })}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                    backgroundColor: palette.bgElevated,
+                    borderWidth: 1,
+                    borderColor: palette.cardBorder,
+                    borderRadius: 999,
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                  }}
+                >
+                  <Text style={{ fontSize: 13 }}>{f.avatarEmoji || '♟️'}</Text>
+                  <Text style={{ color: palette.text, fontWeight: '800', fontSize: 12 }}>{f.username}</Text>
+                  <Text style={{ color: palette.primary, fontWeight: '800', fontSize: 11 }}>{f.elo}</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
         </View>
 
         {/* Comprehensive Stats Dashboard */}

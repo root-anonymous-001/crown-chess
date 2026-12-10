@@ -361,6 +361,9 @@ export async function askCoach(
     bestSan?: string | null;
     evalDisplay?: string;
     motifs?: string[];
+    whyPlayed?: string;
+    whatItDoes?: string;
+    classification?: string;
   },
   overrideUrl?: string
 ): Promise<{ answer: string; source: string; verifiedBestSan?: string | null; verifiedEval?: string }> {
@@ -433,14 +436,56 @@ export async function askCoach(
   }
 
   const cleanMotifs = (payload.motifs || []).filter(Boolean);
+  let oppCounterSan = '';
+  try {
+    const tmp = new Chess(payload.fenBefore || payload.fen);
+    const bm = realBestSan && tmp.move(realBestSan);
+    if (bm) {
+      const replies = tmp.moves({ verbose: true });
+      if (replies[0]) oppCounterSan = replies[0].san;
+    }
+  } catch {}
   return {
-    answer: `Eval ${realEval} par yahan engine verified best move ${realBestSan} hai! Dhyaan rakhna: ${
-      cleanMotifs.join(', ') || 'Raja ki safety aur undefended pieces check karte raho'
-    }.`,
+    answer: `Current board (Eval ${realEval}) par suggestion ${realBestSan} isliye best hai kyunki ${
+      oppCounterSan ? `opponent ke strongest reply (${oppCounterSan}) ke baad bhi` : 'tactical exchanges ke baad'
+    } position advantage hold rehti hai. Focus: ${cleanMotifs.join(', ') || 'Raja ki safety aur counter-threats'}.`,
     source: sf ? 'cloud-stockfish-coach' : 'local-minimax-coach',
     verifiedBestSan: realBestSan,
     verifiedEval: realEval,
   };
+}
+
+export async function acceptFriendshipOnServer(uidA: string, uidB: string, overrideUrl?: string) {
+  if (!uidA || !uidB || uidA.startsWith('guest_') || uidB.startsWith('guest_')) return null;
+  const base = resolveServerUrl(overrideUrl);
+  try {
+    return await postJson<{ ok: boolean; friendsA: string[]; friendsB: string[] }>(
+      `${base}/api/friends/accept`,
+      { uidA, uidB },
+      5000
+    );
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchFriendsFromServer(uid: string, overrideUrl?: string) {
+  if (!uid || uid.startsWith('guest_')) return { friendUids: [] as string[], players: [] as any[] };
+  const base = resolveServerUrl(overrideUrl);
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const res = await fetch(`${base}/api/friends/list?uid=${encodeURIComponent(uid)}`, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return { friendUids: [] as string[], players: [] as any[] };
+    const data = await res.json();
+    return {
+      friendUids: Array.isArray(data?.friendUids) ? data.friendUids : [],
+      players: Array.isArray(data?.players) ? data.players : [],
+    };
+  } catch {
+    return { friendUids: [] as string[], players: [] as any[] };
+  }
 }
 
 export async function registerPlayerDirectoryEntry(

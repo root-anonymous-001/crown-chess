@@ -41,6 +41,7 @@ import {
   OnlineChatMessage,
   pushFirestoreOnlineMove,
   pushFirestoreOnlineVoiceSignal,
+  recordMatchChatMessage,
   resignFirestoreOnlineMatch,
   saveMatchAndUpdateStats,
   sendFirestoreOnlineChat,
@@ -211,8 +212,16 @@ export function MatchScreen() {
   const [blackTimeMs, setBlackTimeMs] = useState(baseMs);
   const whiteTimeRef = useRef(baseMs);
   const blackTimeRef = useRef(baseMs);
-  whiteTimeRef.current = whiteTimeMs;
-  blackTimeRef.current = blackTimeMs;
+  const syncWhiteClock = useCallback((ms: number) => {
+    const safe = Math.max(0, ms);
+    whiteTimeRef.current = safe;
+    setWhiteTimeMs(safe);
+  }, []);
+  const syncBlackClock = useCallback((ms: number) => {
+    const safe = Math.max(0, ms);
+    blackTimeRef.current = safe;
+    setBlackTimeMs(safe);
+  }, []);
   const [evalCp, setEvalCp] = useState(0);
   const [mateIn, setMateIn] = useState<number | null>(null);
   const [botThinking, setBotThinking] = useState(false);
@@ -243,6 +252,13 @@ export function MatchScreen() {
   const [unreadChatCount, setUnreadChatCount] = useState(0);
   const chatOpenRef = useRef(false);
   chatOpenRef.current = chatOpen;
+  const inGameChatScrollRef = useRef<any>(null);
+
+  useEffect(() => {
+    if (chatOpen) {
+      setTimeout(() => inGameChatScrollRef.current?.scrollToEnd({ animated: false }), 65);
+    }
+  }, [chatOpen, chatMessages.length]);
 
   const [reviewPlyIndex, setReviewPlyIndex] = useState<number | null>(null);
   const lastTurnAtRef = useRef<number>(Date.now());
@@ -573,8 +589,8 @@ export function MatchScreen() {
           setMovesSan(c.history());
           setLastMove({ from: move.from, to: move.to });
           effectsRef.current(move, c);
-          if (move.color === 'w') setWhiteTimeMs((t) => t + incMs);
-          else setBlackTimeMs((t) => t + incMs);
+          if (move.color === 'w') syncWhiteClock(whiteTimeRef.current + incMs);
+          else syncBlackClock(blackTimeRef.current + incMs);
           evalRef.current(c.fen());
           gameEndRef.current();
         }
@@ -650,8 +666,12 @@ export function MatchScreen() {
           }
         } catch {}
       }
-      if (typeof data.whiteTimeMs === 'number') setWhiteTimeMs(data.whiteTimeMs);
-      if (typeof data.blackTimeMs === 'number') setBlackTimeMs(data.blackTimeMs);
+      if (typeof data.whiteTimeMs === 'number' && data.whiteTimeMs < whiteTimeRef.current) {
+        syncWhiteClock(data.whiteTimeMs);
+      }
+      if (typeof data.blackTimeMs === 'number' && data.blackTimeMs < blackTimeRef.current) {
+        syncBlackClock(data.blackTimeMs);
+      }
       if (data.result) {
         const res =
           data.result.winner === 'draw'
@@ -807,11 +827,11 @@ export function MatchScreen() {
     if (!firestoreMatchId) return;
     const unsub = subscribeFirestoreOnlineMatch(firestoreMatchId, (matchDoc) => {
       const c = chessRef.current;
-      if (
+      const hadNewMove =
         matchDoc.moveCount > c.history().length &&
         Array.isArray(matchDoc.movesSan) &&
-        matchDoc.movesSan.length > 0
-      ) {
+        matchDoc.movesSan.length > 0;
+      if (hadNewMove) {
         const rebuilt = new Chess();
         let lastMv: Move | null = null;
         for (const san of matchDoc.movesSan) {
@@ -829,9 +849,14 @@ export function MatchScreen() {
           effectsRef.current(lastMv, rebuilt);
           evalRef.current(rebuilt.fen());
         }
+        // Sync clocks strictly on real move progression (NEVER on 5s heartbeats!) and never reset back up
+        if (typeof matchDoc.whiteTimeMs === 'number' && matchDoc.whiteTimeMs < whiteTimeRef.current) {
+          syncWhiteClock(matchDoc.whiteTimeMs);
+        }
+        if (typeof matchDoc.blackTimeMs === 'number' && matchDoc.blackTimeMs < blackTimeRef.current) {
+          syncBlackClock(matchDoc.blackTimeMs);
+        }
       }
-      if (typeof matchDoc.whiteTimeMs === 'number') setWhiteTimeMs(matchDoc.whiteTimeMs);
-      if (typeof matchDoc.blackTimeMs === 'number') setBlackTimeMs(matchDoc.blackTimeMs);
       const oppHeartbeat = myColor === 'w' ? matchDoc.blackLastSeen : matchDoc.whiteLastSeen;
       if (typeof oppHeartbeat === 'number' && oppHeartbeat > oppLastSeenRef.current) {
         oppLastSeenRef.current = oppHeartbeat;
@@ -1053,11 +1078,10 @@ export function MatchScreen() {
         setJohnyFeedback(null);
       }
 
-      if (move.color === 'w') setWhiteTimeMs((t) => t + incMs);
-      else setBlackTimeMs((t) => t + incMs);
-
-      const nextW = move.color === 'w' ? whiteTimeMs + incMs : whiteTimeMs;
-      const nextB = move.color === 'b' ? blackTimeMs + incMs : blackTimeMs;
+      const nextW = move.color === 'w' ? whiteTimeRef.current + incMs : whiteTimeRef.current;
+      const nextB = move.color === 'b' ? blackTimeRef.current + incMs : blackTimeRef.current;
+      if (move.color === 'w') syncWhiteClock(nextW);
+      else syncBlackClock(nextB);
 
       if (onlineMatchId) {
         getMatchSocket(serverUrlOverride).emit('match:move', {
@@ -1216,8 +1240,16 @@ export function MatchScreen() {
         ...msg,
         matchId: onlineMatchId,
       });
+      if (opponentUid && userProfile?.uid) {
+        const isMut = Boolean(userProfile.friends?.includes(opponentUid));
+        recordMatchChatMessage(userProfile.uid, opponentUid, clean, isMut).catch(() => {});
+      }
     } else if (firestoreMatchId) {
       sendFirestoreOnlineChat(firestoreMatchId, msg).catch(() => {});
+      if (opponentUid && userProfile?.uid) {
+        const isMut = Boolean(userProfile.friends?.includes(opponentUid));
+        recordMatchChatMessage(userProfile.uid, opponentUid, clean, isMut).catch(() => {});
+      }
     } else {
       // Bot / Johny the GM in-character reply so solo chat & testing also feel alive!
       setTimeout(() => {
@@ -1778,6 +1810,34 @@ export function MatchScreen() {
 
           {/* Match Controls */}
           <View style={styles.controlsRow}>
+            {isLocal1v1 && (
+              <Pressable
+                onPress={() => {
+                  if (gameEndedRef.current || chessRef.current.history().length === 0) return;
+                  const undone = chessRef.current.undo();
+                  if (!undone) return;
+                  allPlyTimesRef.current.pop();
+                  if (!isLocal1v1 || undone.color === 'w') {
+                    moveTimesRef.current.pop();
+                  }
+                  lastTurnAtRef.current = Date.now();
+                  setReviewPlyIndex(null);
+                  const hist = chessRef.current.history({ verbose: true });
+                  const prevMv = hist.length > 0 ? hist[hist.length - 1] : null;
+                  setFen(chessRef.current.fen());
+                  setMovesSan(chessRef.current.history());
+                  setLastMove(prevMv ? { from: prevMv.from, to: prevMv.to } : null);
+                  if (autoFlip1v1) {
+                    setFlipped(chessRef.current.turn() === 'b');
+                  }
+                }}
+                style={[styles.ctrlBtn, { backgroundColor: palette.card, borderColor: palette.accent }]}
+              >
+                <Ionicons name="arrow-undo" size={17} color={palette.accent} />
+                <Text style={[styles.ctrlText, { color: palette.accent }]}>Undo</Text>
+              </Pressable>
+            )}
+
             <Pressable
               onPress={() => setFlipped((f) => !f)}
               style={[styles.ctrlBtn, { backgroundColor: palette.card, borderColor: palette.cardBorder }]}
@@ -2074,7 +2134,12 @@ export function MatchScreen() {
               ))}
             </ScrollView>
 
-            <ScrollView style={{ flex: 1, marginBottom: 10 }} contentContainerStyle={{ gap: 8 }}>
+            <ScrollView
+              ref={inGameChatScrollRef}
+              onContentSizeChange={() => inGameChatScrollRef.current?.scrollToEnd({ animated: true })}
+              style={{ flex: 1, marginBottom: 10 }}
+              contentContainerStyle={{ gap: 8 }}
+            >
               {chatMessages.length === 0 ? (
                 <Text style={{ color: palette.textMuted, fontSize: 12.5, textAlign: 'center', marginTop: 28 }}>
                   No messages yet — say hi ya upar quick message tap karo!

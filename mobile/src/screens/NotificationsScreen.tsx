@@ -10,19 +10,38 @@ import { AppNotification } from '../types/chess';
 
 export function NotificationsScreen() {
   const navigation = useNavigation<any>();
-  const { userProfile } = useAuth();
+  const { userProfile, refreshProfile } = useAuth();
   const { palette } = useTheme();
   const [items, setItems] = useState<AppNotification[]>([]);
 
   useEffect(() => {
     if (!userProfile) return;
-    const unsub = subscribeNotifications(userProfile.uid, setItems);
+    const unsub = subscribeNotifications(userProfile.uid, (notifs) => {
+      setItems(notifs);
+      // Auto-merge accepted friendships when notifications arrive on sender side
+      const newFriendUids = notifs
+        .filter((n: any) => (n.type === 'friend_accepted' || (n.type === 'system' && String(n.title || '').includes('Dost Ban Gaye'))) && n.fromUid)
+        .map((n: any) => n.fromUid as string)
+        .filter((fid) => !userProfile.friends?.includes(fid));
+      if (newFriendUids.length > 0) {
+        refreshProfile({
+          ...userProfile,
+          friends: [...new Set([...(userProfile.friends || []), ...newFriendUids])],
+        });
+      }
+    });
     return unsub;
-  }, [userProfile]);
+  }, [userProfile, refreshProfile]);
 
   const handleAction = async (item: AppNotification, action: 'accepted' | 'declined' | 'read') => {
     if (!userProfile) return;
-    await respondToNotification(userProfile.uid, item, action);
+    const addedUids = await respondToNotification(userProfile.uid, item, action);
+    if (addedUids.length > 0) {
+      refreshProfile({
+        ...userProfile,
+        friends: [...new Set([...(userProfile.friends || []), ...addedUids])],
+      });
+    }
     if (action === 'accepted' && item.type === 'match_challenge') {
       navigation.navigate('Match', {
         mode: 'online',

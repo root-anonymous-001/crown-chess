@@ -21,6 +21,33 @@ try {
   }
 } catch {}
 
+const FRIENDS_DIR_FILE = path.join(os.tmpdir(), 'crownchess_friends_directory.json');
+const friendsDirectory = new Map(); // uid -> Set<uid>
+try {
+  if (fs.existsSync(FRIENDS_DIR_FILE)) {
+    const rawF = JSON.parse(fs.readFileSync(FRIENDS_DIR_FILE, 'utf8'));
+    if (rawF && typeof rawF === 'object') {
+      for (const [k, arr] of Object.entries(rawF)) {
+        if (Array.isArray(arr)) friendsDirectory.set(k, new Set(arr));
+      }
+    }
+  }
+} catch {}
+
+function saveFriendshipPair(uidA, uidB) {
+  if (!uidA || !uidB || uidA === uidB) return;
+  if (String(uidA).startsWith('guest_') || String(uidB).startsWith('guest_')) return;
+  if (!friendsDirectory.has(uidA)) friendsDirectory.set(uidA, new Set());
+  if (!friendsDirectory.has(uidB)) friendsDirectory.set(uidB, new Set());
+  friendsDirectory.get(uidA).add(uidB);
+  friendsDirectory.get(uidB).add(uidA);
+  try {
+    const obj = {};
+    for (const [k, s] of friendsDirectory.entries()) obj[k] = [...s];
+    fs.writeFileSync(FRIENDS_DIR_FILE, JSON.stringify(obj));
+  } catch {}
+}
+
 function savePlayerToDirectory(player) {
   if (!player?.uid || String(player.uid).startsWith('guest_')) return;
   const entry = {
@@ -51,6 +78,7 @@ const {
   classifyMove,
   inspectMoveContext,
   buildDeterministicExplanation,
+  pvUciToSanList,
 } = require('./tacticalMotifs');
 const {
   checkOllamaHealth,
@@ -151,6 +179,28 @@ app.get('/api/players/search', (req, res) => {
     .slice(0, 25)
     .map(({ email, ...publicFields }) => publicFields);
   res.json({ players: list });
+});
+
+app.post('/api/friends/accept', (req, res) => {
+  const { uidA, uidB } = req.body || {};
+  if (!uidA || !uidB) return res.status(400).json({ error: 'uidA and uidB required' });
+  saveFriendshipPair(String(uidA), String(uidB));
+  res.json({
+    ok: true,
+    friendsA: [...(friendsDirectory.get(String(uidA)) || [])],
+    friendsB: [...(friendsDirectory.get(String(uidB)) || [])],
+  });
+});
+
+app.get('/api/friends/list', (req, res) => {
+  const uid = String(req.query.uid || '');
+  if (!uid) return res.json({ friendUids: [], players: [] });
+  const ids = [...(friendsDirectory.get(uid) || [])];
+  const players = ids
+    .map((id) => playersDirectory.get(id))
+    .filter(Boolean)
+    .map(({ email, ...pub }) => pub);
+  res.json({ friendUids: ids, players });
 });
 
 app.get('/api/articles', async (req, res) => {
@@ -446,7 +496,18 @@ app.post('/api/analyze-match', async (req, res) => {
 
 app.post('/api/ask-coach', async (req, res) => {
   try {
-    const { fen, fenBefore, playedSan, question, bestSan, evalDisplay, motifs } = req.body || {};
+    const {
+      fen,
+      fenBefore,
+      playedSan,
+      question,
+      bestSan,
+      evalDisplay,
+      motifs,
+      whyPlayed,
+      whatItDoes,
+      classification,
+    } = req.body || {};
     if (!fen || !question) {
       return res.status(400).json({ error: 'fen and question are required' });
     }
@@ -454,7 +515,15 @@ app.post('/api/ask-coach', async (req, res) => {
     const activeFen = fenBefore || fen;
     const activeChess = new Chess(activeFen);
     const activeTurn = activeChess.turn();
-    const sfActive = await stockfishWorker.evaluate(activeFen, { depth: 12, multiPv: 2 });
+    const [sfActive, sfCurrent] = await Promise.all([
+      stockfishWorker.evaluate(activeFen, { depth: 12, multiPv: 2 }),
+      fen && fen !== activeFen
+        ? stockfishWorker.evaluate(fen, { depth: 11, multiPv: 2 })
+        : Promise.resolve(null),
+    ]);
+
+    const bestPvSan = pvUciToSanList(activeFen, sfActive.pvLines?.[0]?.pv || [], 4);
+    const oppPvSan = sfCurrent ? pvUciToSanList(fen, sfCurrent.pvLines?.[0]?.pv || [], 4) : [];
 
     // Derive true Stockfish best move SAN + continuation
     let verifiedBestSan = sfActive.bestUci || bestSan || null;
@@ -474,9 +543,9 @@ app.post('/api/ask-coach', async (req, res) => {
       } catch {}
     }
 
-    const verifiedEval = formatEvalDisplay(sfActive.evalCp, sfActive.mateIn);
+    const verifiedEval = formatEvalDisplay(sfCurrent?.evalCp ?? sfActive.evalCp, sfCurrent?.mateIn ?? sfActive.mateIn);
 
-    // Inspect any specific moves mentioned in the user's question (e.g. Qxh2, Rxh2, Bg6)
+    // Inspect any specific moves mentioned in the user's question (e.g. Qxh2, Rxh2, Bg6, Kc8)
     const mentionedMoves = [];
     const tokens = String(question).match(/\b([KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?|O-O-O|O-O)\b/g) || [];
     for (const rawTok of tokens.slice(0, 3)) {
@@ -486,23 +555,14 @@ app.post('/api/ask-coach', async (req, res) => {
           const mv = testC.move(rawTok);
           if (mv) {
             const afterSf = await stockfishWorker.evaluate(testC.fen(), { depth: 10, multiPv: 1 });
-            let refutationSan = afterSf.bestUci || '';
-            if (afterSf.bestUci) {
-              try {
-                const rC = new Chess(testC.fen());
-                const rm = rC.move({
-                  from: afterSf.bestUci.slice(0, 2),
-                  to: afterSf.bestUci.slice(2, 4),
-                  promotion: afterSf.bestUci[4] || undefined,
-                });
-                if (rm) refutationSan = rm.san;
-              } catch {}
-            }
+            const refLine = pvUciToSanList(testC.fen(), afterSf.pvLines?.[0]?.pv || [], 3);
+            let refutationSan = refLine[0] || afterSf.bestUci || '';
             const swing = (afterSf.evalCp - sfActive.evalCp) * (testC.turn() === 'w' ? -1 : 1);
             mentionedMoves.push({
               san: mv.san,
               evalAfterDisplay: formatEvalDisplay(afterSf.evalCp, afterSf.mateIn),
               refutationSan,
+              refLine,
               isBlunder: swing < -140,
               swingCp: swing,
             });
@@ -519,9 +579,15 @@ app.post('/api/ask-coach', async (req, res) => {
       turnColor: activeTurn,
       question,
       bestSan: verifiedBestSan,
+      suggestedBestSan: bestSan || verifiedBestSan,
       bestPurpose: verifiedBestPurpose,
       evalDisplay: verifiedEval || evalDisplay,
       motifs,
+      whyPlayed,
+      whatItDoes,
+      classification,
+      bestPvSan,
+      oppPvSan,
       mentionedMoves,
     });
     res.json({

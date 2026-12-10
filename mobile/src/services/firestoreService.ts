@@ -18,7 +18,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { createInitialStats, getSkillTierForElo, SKILL_TIERS } from '../config/constants';
-import { registerPlayerDirectoryEntry, searchPlayersFromServer } from './apiService';
+import { registerPlayerDirectoryEntry, searchPlayersFromServer, acceptFriendshipOnServer, fetchFriendsFromServer } from './apiService';
 
 function stripUndefined<T>(input: T): T {
   if (Array.isArray(input)) {
@@ -648,22 +648,124 @@ export async function respondToNotification(
   uid: string,
   notification: AppNotification,
   action: 'accepted' | 'declined' | 'read'
-) {
-  if (uid.startsWith('guest_')) return;
+): Promise<string[]> {
+  if (uid.startsWith('guest_')) return [];
+  const addedFriends: string[] = [];
   try {
-    await updateDoc(doc(db, 'users', uid, 'notifications', notification.id), { status: action });
+    await setDoc(doc(db, 'users', uid, 'notifications', notification.id), { status: action }, { merge: true });
     if (action === 'accepted' && notification.type === 'friend_request' && notification.fromUid) {
-      await updateDoc(doc(db, 'users', uid), { friends: arrayUnion(notification.fromUid) });
-      await updateDoc(doc(db, 'users', notification.fromUid), { friends: arrayUnion(uid) });
+      const pairId = [uid, notification.fromUid].sort().join('__');
+      addedFriends.push(notification.fromUid);
+      // 1. Update my own Firestore user doc & local cache immediately
+      await setDoc(doc(db, 'users', uid), { friends: arrayUnion(notification.fromUid) }, { merge: true }).catch(() => {});
+      const rawLocal = await AsyncStorage.getItem(`${LOCAL_PROFILE_KEY}${uid}`).catch(() => null);
+      if (rawLocal) {
+        try {
+          const parsed = JSON.parse(rawLocal) as UserProfile;
+          const merged = [...new Set([...(parsed.friends || []), notification.fromUid])];
+          await AsyncStorage.setItem(`${LOCAL_PROFILE_KEY}${uid}`, JSON.stringify({ ...parsed, friends: merged }));
+        } catch {}
+      }
+      // 2. Write shared friendship doc + update sender doc + Render server directory
+      await setDoc(
+        doc(db, 'friendships', pairId),
+        { pairId, users: [uid, notification.fromUid], createdAt: Date.now() },
+        { merge: true }
+      ).catch(() => {});
+      await updateDoc(doc(db, 'users', notification.fromUid), { friends: arrayUnion(uid) }).catch(() => {});
+      await acceptFriendshipOnServer(uid, notification.fromUid).catch(() => {});
+      // 3. Merge any prior in-game chats now that both are mutual friends!
+      await syncMatchChatsIntoFriendThread(uid, notification.fromUid).catch(() => {});
+      // 4. Send back notification with type 'friend_accepted' so sender auto-adds us on snapshot!
       await sendNotification(notification.fromUid, {
-        type: 'system',
-        title: 'Dost Ban Gaye! 🤝',
-        body: 'Friend request accept ho gayi! Chat tab me jaake message ya challenge bhejo.',
+        type: 'friend_accepted' as any,
+        title: 'Friend Request Accepted! 🤝',
+        body: 'Tumhari friend request accept ho gayi! Chat -> Friends me jakar direct baat ya challenge karo.',
         fromUid: uid,
         status: 'unread',
-      });
+      }).catch(() => {});
     }
   } catch {}
+  return addedFriends;
+}
+
+export async function recordMatchChatMessage(
+  myUid: string,
+  oppUid: string,
+  text: string,
+  isMutualFriend: boolean
+) {
+  if (!myUid || !oppUid || myUid.startsWith('guest_') || oppUid.startsWith('guest_') || oppUid.includes('bot')) {
+    return;
+  }
+  const threadId = getChatThreadId(myUid, oppUid);
+  const payload: Omit<ChatMessage, 'id'> = {
+    senderUid: myUid,
+    text,
+    type: 'text',
+    createdAt: Date.now(),
+  };
+  if (isMutualFriend) {
+    // Directly sync to Friend Chat ONLY when mutually added as friends!
+    addDoc(collection(db, 'chats', threadId, 'messages'), payload).catch(() => {});
+    return;
+  }
+  // Otherwise store privately per pair so if they become friends AFTER the match, chats merge seamlessly!
+  const key = `crownchess_mchat_${threadId}`;
+  try {
+    const raw = await AsyncStorage.getItem(key);
+    const list = raw ? JSON.parse(raw) : [];
+    await AsyncStorage.setItem(key, JSON.stringify([...list.slice(-40), payload]));
+    await addDoc(collection(db, 'match_chats', threadId, 'messages'), payload).catch(() => {});
+  } catch {}
+}
+
+export async function syncMatchChatsIntoFriendThread(uidA: string, uidB: string) {
+  if (!uidA || !uidB || uidA.startsWith('guest_') || uidB.startsWith('guest_')) return;
+  const threadId = getChatThreadId(uidA, uidB);
+  const syncedKey = `crownchess_mchat_synced_${threadId}`;
+  try {
+    const localKey = `crownchess_mchat_${threadId}`;
+    const localRaw = await AsyncStorage.getItem(localKey);
+    const localMsgs: Array<Omit<ChatMessage, 'id'>> = localRaw ? JSON.parse(localRaw) : [];
+
+    const remoteSnap = await getDocs(query(collection(db, 'match_chats', threadId, 'messages'), limit(40))).catch(() => null);
+    const remoteMsgs: Array<{ id?: string } & Omit<ChatMessage, 'id'>> = remoteSnap
+      ? remoteSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ChatMessage, 'id'>) }))
+      : [];
+
+    const alreadySyncedRaw = await AsyncStorage.getItem(syncedKey);
+    const alreadySynced: string[] = alreadySyncedRaw ? JSON.parse(alreadySyncedRaw) : [];
+    const seenSet = new Set(alreadySynced);
+
+    const combined = [...localMsgs, ...remoteMsgs].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    for (const m of combined) {
+      const sig = `${m.senderUid}_${m.createdAt}_${m.text}`;
+      if (seenSet.has(sig)) continue;
+      seenSet.add(sig);
+      await addDoc(collection(db, 'chats', threadId, 'messages'), {
+        senderUid: m.senderUid,
+        text: m.text,
+        type: 'text',
+        createdAt: m.createdAt || Date.now(),
+      }).catch(() => {});
+    }
+    await AsyncStorage.removeItem(localKey).catch(() => {});
+    await AsyncStorage.setItem(syncedKey, JSON.stringify([...seenSet].slice(-80)));
+  } catch {}
+}
+
+export async function fetchUserProfileById(uid: string): Promise<UserProfile | null> {
+  if (!uid || uid.startsWith('guest_')) return null;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid));
+    if (snap.exists()) return snap.data() as UserProfile;
+  } catch {}
+  try {
+    const pSnap = await getDoc(doc(db, 'public_players', uid));
+    if (pSnap.exists()) return pSnap.data() as any;
+  } catch {}
+  return null;
 }
 
 export async function updateUserProfileDetails(
@@ -756,30 +858,94 @@ export async function searchUsers(searchTerm: string, currentUid: string): Promi
   return [...byUid.values()].slice(0, 20);
 }
 
-export async function fetchFriendsList(friendUids: string[]): Promise<FriendContact[]> {
-  if (!friendUids || friendUids.length === 0) return [];
-  const results: FriendContact[] = [];
-  for (const chunkStart of [0, 10, 20]) {
-    const slice = friendUids.slice(chunkStart, chunkStart + 10);
-    if (slice.length === 0) break;
-    try {
-      const snap = await getDocs(query(collection(db, 'users'), where('uid', 'in', slice)));
-      for (const d of snap.docs) {
-        const u = d.data() as UserProfile;
-        results.push({
-          uid: u.uid,
-          username: u.username,
-          elo: u.elo,
-          photoURL: u.photoURL,
-          skillLabel: u.skillLabel,
-          bio: u.bio,
-          country: u.country,
-          avatarEmoji: u.avatarEmoji,
+export async function fetchFriendsList(friendUids: string[], currentUid?: string): Promise<FriendContact[]> {
+  const uidSet = new Set<string>((friendUids || []).filter((id) => id && !id.startsWith('guest_')));
+  const resultsMap = new Map<string, FriendContact>();
+
+  if (currentUid && !currentUid.startsWith('guest_')) {
+    const [fsSnap, srvRes] = await Promise.all([
+      getDocs(query(collection(db, 'friendships'), where('users', 'array-contains', currentUid))).catch(() => null),
+      fetchFriendsFromServer(currentUid).catch(() => ({ friendUids: [], players: [] })),
+    ]);
+
+    if (fsSnap) {
+      for (const d of fsSnap.docs) {
+        const users: string[] = d.data()?.users || [];
+        for (const u of users) {
+          if (u && u !== currentUid && !u.startsWith('guest_')) uidSet.add(u);
+        }
+      }
+    }
+    for (const fid of srvRes.friendUids || []) {
+      if (fid && fid !== currentUid) uidSet.add(fid);
+    }
+    for (const sp of srvRes.players || []) {
+      if (sp?.uid && sp.uid !== currentUid && !resultsMap.has(sp.uid)) {
+        resultsMap.set(sp.uid, {
+          uid: sp.uid,
+          username: sp.username,
+          elo: sp.elo,
+          photoURL: sp.photoURL || null,
+          skillLabel: sp.skillLabel || 'Player',
+          bio: sp.bio || '',
+          country: sp.country || '🇮🇳 India',
+          avatarEmoji: sp.avatarEmoji || '♟️',
         });
+      }
+    }
+
+    // Also pull friend_accepted notifications so sender sees friends even before rules update
+    try {
+      const nSnap = await getDocs(
+        query(collection(db, 'users', currentUid, 'notifications'), orderBy('createdAt', 'desc'), limit(40))
+      );
+      for (const nd of nSnap.docs) {
+        const nData = nd.data() as any;
+        if ((nData?.type === 'friend_accepted' || (nData?.type === 'system' && String(nData?.title || '').includes('Dost Ban Gaye'))) && nData?.fromUid) {
+          uidSet.add(nData.fromUid);
+        }
+        if (nData?.type === 'friend_request' && nData?.status === 'accepted' && nData?.fromUid) {
+          uidSet.add(nData.fromUid);
+        }
       }
     } catch {}
   }
-  return results;
+
+  const allIds = [...uidSet];
+  for (let chunkStart = 0; chunkStart < allIds.length; chunkStart += 10) {
+    const slice = allIds.slice(chunkStart, chunkStart + 10);
+    if (slice.length === 0) break;
+    const [uSnap, pSnap] = await Promise.all([
+      getDocs(query(collection(db, 'users'), where('uid', 'in', slice))).catch(() => null),
+      getDocs(query(collection(db, 'public_players'), where('uid', 'in', slice))).catch(() => null),
+    ]);
+    for (const snap of [pSnap, uSnap]) {
+      if (!snap) continue;
+      for (const d of snap.docs) {
+        const u = d.data() as any;
+        if (!u?.uid) continue;
+        resultsMap.set(u.uid, {
+          uid: u.uid,
+          username: u.username || 'Chess Player',
+          elo: Number(u.elo || 400),
+          photoURL: u.photoURL || null,
+          skillLabel: u.skillLabel || 'Player',
+          bio: u.bio || '',
+          country: u.country || '🇮🇳 India',
+          avatarEmoji: u.avatarEmoji || '♟️',
+        });
+      }
+    }
+  }
+
+  // Merge pending match chats for all mutual friends cleanly in background
+  if (currentUid && !currentUid.startsWith('guest_')) {
+    for (const fid of allIds) {
+      syncMatchChatsIntoFriendThread(currentUid, fid).catch(() => {});
+    }
+  }
+
+  return [...resultsMap.values()];
 }
 
 export function getChatThreadId(uidA: string, uidB: string): string {

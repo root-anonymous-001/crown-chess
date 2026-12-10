@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -87,6 +87,7 @@ export function GameOverCelebrationModal({
   onHome,
 }: GameOverCelebrationModalProps) {
   const { palette } = useTheme();
+  const [spotReviewOpen, setSpotReviewOpen] = useState(false);
 
   const cardScale = useSharedValue(0.72);
   const cardOpacity = useSharedValue(0);
@@ -96,6 +97,7 @@ export function GameOverCelebrationModal({
 
   useEffect(() => {
     if (!visible) return;
+    setSpotReviewOpen(false);
     cardScale.value = 0.72;
     cardOpacity.value = 0;
     iconBounce.value = 0.4;
@@ -425,6 +427,93 @@ export function GameOverCelebrationModal({
                 )}
               </View>
             )}
+
+            {/* On-Spot Match Review Button & Instant Highlights (No need to open Deep Analysis!) */}
+            {!isAborted && (savedMatch?.analyzedMoves?.length || savedMatch?.movesSan?.length) ? (
+              <View style={{ width: '100%' }}>
+                <Pressable
+                  onPress={() => setSpotReviewOpen((o) => !o)}
+                  style={[
+                    styles.btn,
+                    {
+                      backgroundColor: spotReviewOpen ? `${palette.accent}22` : palette.bgElevated,
+                      borderColor: palette.accent,
+                      borderWidth: 1.2,
+                      marginBottom: 4,
+                    },
+                  ]}
+                >
+                  <Ionicons name="flash" size={16} color={palette.accent} />
+                  <Text style={{ color: palette.accent, fontWeight: '900', fontSize: 13 }}>
+                    {spotReviewOpen ? 'Hide On-Spot Review ▲' : '⚡ On-Spot Review (Kya Hua Game Me?)'}
+                  </Text>
+                </Pressable>
+
+                {spotReviewOpen && (() => {
+                  const pCol = isLocal1v1 ? 'w' : savedMatch?.playerColor || 'w';
+                  const list =
+                    Array.isArray(savedMatch?.analyzedMoves) && savedMatch.analyzedMoves.length > 0
+                      ? savedMatch.analyzedMoves
+                      : savedMatch?.movesSan?.length
+                      ? quickAnalyzeMatch(savedMatch.movesSan, pCol).moves
+                      : [];
+                  const keyMoments = list
+                    .filter(
+                      (mv) =>
+                        ['Blunder', 'Mistake', 'Brilliant'].includes(mv.classification) ||
+                        mv.motifs?.includes('Checkmate')
+                    )
+                    .slice(-4);
+                  const mainMoment =
+                    keyMoments.find((m) => m.turn === pCol && m.classification === 'Blunder') ||
+                    keyMoments[keyMoments.length - 1] ||
+                    list[list.length - 1];
+                  return (
+                    <View
+                      style={{
+                        backgroundColor: palette.bgElevated,
+                        borderColor: palette.cardBorder,
+                        borderWidth: 1,
+                        borderRadius: 14,
+                        padding: 11,
+                        gap: 7,
+                        marginBottom: 4,
+                      }}
+                    >
+                      <Text style={{ color: palette.text, fontWeight: '900', fontSize: 12.5 }}>
+                        ⚡ Match Turning Summary ({result.toUpperCase()} • {reason})
+                      </Text>
+                      {mainMoment ? (
+                        <Text style={{ color: palette.textMuted, fontSize: 11.5, lineHeight: 16.5 }}>
+                          Move {mainMoment.moveNumber}{mainMoment.turn === 'w' ? '.' : '...'} {mainMoment.san}: {mainMoment.explanation.whatItDoes}
+                        </Text>
+                      ) : (
+                        <Text style={{ color: palette.textMuted, fontSize: 11.5 }}>
+                          Clean tactical match without major blunders.
+                        </Text>
+                      )}
+                      {keyMoments.map((km, idx) => (
+                        <View
+                          key={`${km.ply}_${idx}`}
+                          style={{
+                            borderTopWidth: 1,
+                            borderTopColor: palette.cardBorder,
+                            paddingTop: 5,
+                          }}
+                        >
+                          <Text style={{ color: palette.text, fontWeight: '800', fontSize: 11.5 }}>
+                            {km.moveNumber}{km.turn === 'w' ? '.' : '...'} {km.san} ({km.classification}) • Eval {km.evalDisplay}
+                          </Text>
+                          <Text style={{ color: palette.textMuted, fontSize: 11 }} numberOfLines={2}>
+                            {km.explanation.whyPlayed} {km.bestSan && km.bestSan !== km.san ? `(Better: ${km.bestSan})` : ''}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  );
+                })()}
+              </View>
+            ) : null}
 
             <View style={styles.btnRow}>
               {!isPlacementTest && (
